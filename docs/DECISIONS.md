@@ -19,3 +19,12 @@ The owner approved logo 1A (Signature Wave B, Bold Wave) and a fixed five-colour
 Google sign-in is native: the Android account picker returns an ID token that Supabase verifies against the Google Cloud project `baywash-517422`. The staging Web client ID is committed because it is public; the client secret lives only in Supabase. The Android OAuth client is registered for package `ae.baywash.mobile` with the debug keystore's SHA-1; the EAS release key's SHA-1 must be added before a release build can use Google sign-in.
 
 Staging carries a sample catalogue (`supabase/sample/staging-catalog.sql`): six packages, twelve add-ons priced per vehicle size, and three 4-hour service windows a day. The prices are placeholders until the owner sets real ones. Windows are 4 hours because the server only offers a window that fits the whole job, and the longest package with add-ons runs about 3.5 hours.
+
+## Parking map (Google Maps, full screen)
+
+- The map gets its own full-screen step. It is never placed inside a scroll view, which caused the gesture and scroll conflicts.
+- A fixed centre pin (the map moves under it) replaces tap-to-drop markers. It is easier to aim with a thumb and never fights scrolling.
+- The map style is set in code, not with a cloud map ID, because Google charges $0 for mobile map loads without a map ID.
+- Service areas are approximate circles in `packages/shared/src/coverage.ts`. The owner must confirm the real boundaries before launch.
+- Location permission is foreground only ("while using the app"). No background location.
+- Without `EXPO_PUBLIC_ANDROID_MAPS_KEY`, Android hides the map and keeps the manual form.

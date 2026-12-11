@@ -19,3 +19,5 @@ Added the booking flow, cash booking RPC with retry-safe reservation, per-user d
 ## Repository reconciliation
 
 Committed the Phase 2 and 3 work that existed only as local files. Moved the Windows Android build fix (`CMAKE_OBJECT_PATH_MAX=240`) out of the generated `android/` folder into the `withShortCmakeObjectPaths` config plugin so `expo prebuild` reproduces it.
+
+- Premium full-screen parking map: brand-styled Google map of Dubai, fixed centre pin, shaded service areas, community shortcuts, "use my location", coverage check.

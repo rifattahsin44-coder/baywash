@@ -36,6 +36,15 @@ const config: ExpoConfig = {
       "react-native-maps",
       { androidGoogleMapsApiKey: process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY },
     ],
+    [
+      "expo-location",
+      {
+        locationWhenInUsePermission:
+          "BayWash uses your location to pin where your car is parked.",
+        isAndroidBackgroundLocationEnabled: false,
+        isIosBackgroundLocationEnabled: false,
+      },
+    ],
     // Google sign-in needs no Android plugin; iOS needs the reversed client ID.
     ...(process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME
       ? [

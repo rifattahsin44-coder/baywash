@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react";
 import Animated, { ReduceMotion, ZoomIn } from "react-native-reanimated";
-import MapView, { Marker } from "react-native-maps";
+import { ParkingMap, mapsAvailable } from "./ParkingMap";
 import {
-  Platform,
   KeyboardAvoidingView,
   ScrollView,
   Text,
@@ -303,7 +302,8 @@ function Flow({
   const [focus, setFocus] = useState("");
   const [adding, setAdding] = useState(false),
     [addingParking, setAddingParking] = useState(false),
-    [showCoords, setShowCoords] = useState(false);
+    [showCoords, setShowCoords] = useState(false),
+    [pinning, setPinning] = useState(false);
   const [services, setServices] = useState<Service[]>([]),
     [addons, setAddons] = useState<Addon[]>([]),
     [communities, setCommunities] = useState<Named[]>([]);
@@ -857,6 +857,30 @@ function Flow({
         )
       )
     ) : null;
+  if (pinning)
+    return (
+      <ParkingMap
+        c={c}
+        ar={ar}
+        communityName={communityName}
+        initial={
+          val("lat") && val("lng")
+            ? { latitude: Number(val("lat")), longitude: Number(val("lng")) }
+            : null
+        }
+        back={() => setPinning(false)}
+        done={(point, communityId) => {
+          const known = communities.some((cm) => cm.id === communityId);
+          setFields((old) => ({
+            ...old,
+            lat: point.latitude.toFixed(6),
+            lng: point.longitude.toFixed(6),
+            ...(known ? { community: communityId } : {}),
+          }));
+          setPinning(false);
+        }}
+      />
+    );
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView
@@ -1387,66 +1411,105 @@ function Flow({
                     ),
                   },
                 )}
-                {(Platform.OS === "ios" ||
-                  !!process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY) && (
-                  <>
-                    {note(
-                      t(
-                        "Tap the map to pin your parking spot",
-                        "اضغط على الخريطة لتحديد موقفك",
-                      ),
-                    )}
+                {mapsAvailable && (
+                  <Pressable
+                    testID="open-map"
+                    accessibilityRole="button"
+                    onPress={() => setPinning(true)}
+                    style={({ pressed }) => ({
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 14,
+                      minHeight: 76,
+                      padding: 16,
+                      borderRadius: tokens.radius.card,
+                      borderWidth: val("lat") ? 2 : 1,
+                      borderColor: val("lat") ? c.accent : c.hairline,
+                      backgroundColor: pressed
+                        ? c.selected
+                        : val("lat")
+                          ? c.selected
+                          : c.surface,
+                    })}
+                  >
                     <View
                       style={{
-                        borderRadius: tokens.radius.card,
-                        overflow: "hidden",
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        backgroundColor: c.accent,
+                        alignItems: "center",
+                        justifyContent: "center",
                       }}
                     >
-                      <MapView
-                        style={{ height: 220 }}
-                        initialRegion={{
-                          latitude: 25.12,
-                          longitude: 55.21,
-                          latitudeDelta: 0.35,
-                          longitudeDelta: 0.35,
+                      <View
+                        style={{
+                          width: 14,
+                          height: 14,
+                          borderRadius: 7,
+                          borderWidth: 3,
+                          borderColor: c.onAccent,
                         }}
-                        onPress={(event) => {
-                          const { latitude, longitude } =
-                            event.nativeEvent.coordinate;
-                          setFields((old) => ({
-                            ...old,
-                            lat: String(latitude),
-                            lng: String(longitude),
-                          }));
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        style={{
+                          color: c.text,
+                          fontSize: 16,
+                          fontFamily: fonts.semibold,
                         }}
                       >
-                        {val("lat") &&
-                        val("lng") &&
-                        Math.abs(Number(val("lat"))) <= 90 &&
-                        Math.abs(Number(val("lng"))) <= 180 ? (
-                          <Marker
-                            coordinate={{
-                              latitude: Number(val("lat")),
-                              longitude: Number(val("lng")),
-                            }}
-                          />
-                        ) : null}
-                      </MapView>
+                        {val("lat")
+                          ? t(
+                              "Spot pinned on the map",
+                              "تم تحديد الموقع على الخريطة",
+                            )
+                          : t(
+                              "Pin your spot on the map",
+                              "حدّد موقعك على الخريطة",
+                            )}
+                      </Text>
+                      <Text
+                        style={{
+                          color: c.secondary,
+                          fontSize: 14,
+                          fontFamily: fonts.regular,
+                        }}
+                      >
+                        {val("lat")
+                          ? t("Tap to adjust", "اضغط للتعديل")
+                          : t(
+                              "Helps your washer find the car faster",
+                              "يساعد فريق الغسيل على إيجاد السيارة أسرع",
+                            )}
+                      </Text>
                     </View>
-                  </>
+                    <Text
+                      accessible={false}
+                      style={{
+                        color: c.accent,
+                        fontSize: 20,
+                        fontFamily: fonts.semibold,
+                      }}
+                    >
+                      {ar ? "‹" : "›"}
+                    </Text>
+                  </Pressable>
                 )}
-                {action(
-                  showCoords
-                    ? t("Hide map coordinates", "إخفاء الإحداثيات")
-                    : t(
-                        "Add map coordinates (optional)",
-                        "أضف إحداثيات (اختياري)",
-                      ),
-                  () => setShowCoords((v) => !v),
-                  "toggle-coordinates",
-                  "ghost",
-                )}
-                {showCoords && (
+                {!mapsAvailable &&
+                  action(
+                    showCoords
+                      ? t("Hide map coordinates", "إخفاء الإحداثيات")
+                      : t(
+                          "Add map coordinates (optional)",
+                          "أضف إحداثيات (اختياري)",
+                        ),
+                    () => setShowCoords((v) => !v),
+                    "toggle-coordinates",
+                    "ghost",
+                  )}
+                {!mapsAvailable && showCoords && (
                   <View style={{ flexDirection: "row", gap: 12 }}>
                     <View style={{ flex: 1 }}>
                       {field("lat", t("Latitude", "خط العرض"), false, {
