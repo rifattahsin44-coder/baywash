@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import Animated, { ReduceMotion, ZoomIn } from "react-native-reanimated";
 import MapView, { Marker } from "react-native-maps";
 import {
   Platform,
@@ -28,6 +29,7 @@ type Address = {
   community_id: string;
   building: string;
   bay: string;
+  parking_level: string | null;
   latitude: number | null;
   longitude: number | null;
 };
@@ -46,6 +48,7 @@ type Quote = {
 };
 type Receipt = {
   id: string;
+  status?: string;
   service_id: string;
   starts_at: string;
   total_fils: number;
@@ -206,6 +209,43 @@ function Flow({
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(date));
+  const sizes = ["sedan", "suv", "large_suv", "bike"] as const;
+  const sizeName = (size: string) =>
+    ({
+      sedan: t("Sedan", "سيدان"),
+      suv: t("SUV", "دفع رباعي"),
+      large_suv: t("Large SUV", "دفع رباعي كبير"),
+      bike: t("Motorbike", "دراجة نارية"),
+    })[size] ?? size;
+  const sizeHint = (size: string) =>
+    ({
+      sedan: t("Saloons and hatchbacks", "سيدان وهاتشباك"),
+      suv: t("Crossovers and mid-size SUVs", "كروس أوفر ودفع رباعي متوسط"),
+      large_suv: t("7-seaters and large 4x4s", "7 مقاعد ودفع رباعي كبير"),
+      bike: t("Scooters and motorbikes", "سكوتر ودراجات نارية"),
+    })[size] ?? "";
+  const statusName = (status: string) =>
+    ({
+      confirmed: t("Confirmed", "مؤكد"),
+      assigned: t("Team assigned", "تم تعيين الفريق"),
+      on_the_way: t("On the way", "في الطريق"),
+      in_progress: t("In progress", "قيد التنفيذ"),
+      completed: t("Completed", "مكتمل"),
+      cancelled: t("Cancelled", "ملغي"),
+    })[status] ?? status;
+  const reference = (id: string) =>
+    "BW-" + id.replace(/-/g, "").slice(0, 8).toUpperCase();
+  const clock = (date: string) =>
+    new Intl.DateTimeFormat(ar ? "ar-AE" : "en-GB", {
+      timeZone: "Asia/Dubai",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(date));
+  const dayPart = (day: string, part: "weekday" | "day") =>
+    new Intl.DateTimeFormat(ar ? "ar-AE" : "en-GB", {
+      timeZone: "UTC",
+      ...(part === "weekday" ? { weekday: "short" } : { day: "numeric" }),
+    }).format(new Date(day + "T00:00:00Z"));
   const dayLabel = (day: string) => {
     if (day === dubaiDay(0)) return t("Today", "اليوم");
     if (day === dubaiDay(1)) return t("Tomorrow", "غداً");
@@ -232,6 +272,9 @@ function Flow({
   const lock = useRef(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [focus, setFocus] = useState("");
+  const [adding, setAdding] = useState(false),
+    [addingParking, setAddingParking] = useState(false),
+    [showCoords, setShowCoords] = useState(false);
   const [services, setServices] = useState<Service[]>([]),
     [addons, setAddons] = useState<Named[]>([]),
     [communities, setCommunities] = useState<Named[]>([]);
@@ -252,6 +295,16 @@ function Flow({
   const vehicle = vehicles.find((v) => v.id === d.vehicle),
     address = addresses.find((a) => a.id === d.address),
     service = services.find((s) => s.id === d.service);
+  const communityName = (id: string) => {
+    const cm = communities.find((x) => x.id === id);
+    return cm ? name(cm) : "";
+  };
+  // Size suggested from the vehicle catalogue once make and model match.
+  const suggested = models.find(
+    (m) =>
+      m.make.toLowerCase() === (fields.make ?? "").trim().toLowerCase() &&
+      m.model.toLowerCase() === (fields.model ?? "").trim().toLowerCase(),
+  )?.size;
   useEffect(() => {
     let active = true;
     async function load() {
@@ -963,10 +1016,14 @@ function Flow({
       {d.step === "garage" && (
         <>
           {vehicles.length > 0 && section(t("Your vehicles", "سياراتك"))}
-          {vehicles.map((v) =>
-            button(
-              v.make + " " + v.model + " · " + v.plate,
-              () =>
+          {vehicles.map((v) => (
+            <Pressable
+              key={v.id}
+              testID={"vehicle-" + v.id}
+              accessibilityRole="button"
+              accessibilityLabel={v.make + " " + v.model + ", " + v.plate}
+              disabled={busy}
+              onPress={() =>
                 save({
                   vehicle: v.id,
                   step: "services",
@@ -974,77 +1031,213 @@ function Flow({
                   extras: [],
                   slot: "",
                   request: "",
-                }),
-              "vehicle-" + v.id,
-            ),
-          )}
-          {section(t("Add a vehicle", "أضف سيارة"))}
-          {field("make", t("Make", "الشركة"))}
-          {field("model", t("Model", "الطراز"))}
-          {field("colour", t("Colour", "اللون"))}
-          {field("plate", t("Plate number", "رقم اللوحة"))}
-          {section(t("Vehicle size", "فئة السيارة"))}
-          {note(
-            t(
-              "Prices depend on size. We'll suggest one from the model when we know it.",
-              "تعتمد الأسعار على الفئة. نقترحها من الطراز عندما نعرفه.",
-            ),
-          )}
-          {(["sedan", "suv", "large_suv", "bike"] as const).map((size, i) =>
-            button(
-              t(
-                ["Sedan", "SUV", "Large SUV", "Motorbike"][i]!,
-                ["سيدان", "دفع رباعي", "دفع رباعي كبير", "دراجة"][i]!,
-              ),
-              () => setFields((f) => ({ ...f, size })),
-              "size-" + size,
-              fields.size === size,
-            ),
-          )}
-          {action(
-            t("Save vehicle", "حفظ السيارة"),
-            async () => {
-              const make = val("make"),
-                model = val("model"),
-                plate = val("plate");
-              const size =
-                fields.size ??
-                models.find(
-                  (m) =>
-                    m.make.toLowerCase() === make.toLowerCase() &&
-                    m.model.toLowerCase() === model.toLowerCase(),
-                )?.size;
-              if (!make || !model || !plate || !size)
-                throw Error(
-                  t(
-                    "Enter make, model, plate and size.",
-                    "أدخل الشركة والطراز واللوحة والفئة.",
-                  ),
-                );
-              const v = result(
-                await db
-                  .from("vehicles")
-                  .insert({ make, model, plate, size, colour: val("colour") })
-                  .select()
-                  .single(),
-              ) as Vehicle;
-              setVehicles((old) => [...old, v]);
-              save({
-                vehicle: v.id,
-                step: "services",
-                service: "",
-                extras: [],
-                slot: "",
-                request: "",
-              });
-            },
-            "save-vehicle",
+                })
+              }
+              style={({ pressed }) => ({
+                minHeight: 72,
+                borderRadius: tokens.radius.card,
+                padding: 16,
+                backgroundColor: pressed ? c.selected : c.surface,
+                borderWidth: d.vehicle === v.id ? 2 : 1,
+                borderColor: d.vehicle === v.id ? c.accent : c.hairline,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+              })}
+            >
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text
+                  style={{
+                    color: c.text,
+                    fontSize: 17,
+                    fontFamily: fonts.bold,
+                  }}
+                >
+                  {v.make + " " + v.model}
+                </Text>
+                <Text
+                  style={{
+                    color: c.secondary,
+                    fontSize: 14,
+                    fontFamily: fonts.regular,
+                  }}
+                >
+                  {sizeName(v.size)}
+                </Text>
+              </View>
+              <View
+                style={{
+                  borderWidth: 1.5,
+                  borderColor: c.text,
+                  borderRadius: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  backgroundColor: c.background,
+                }}
+              >
+                <Text
+                  style={{
+                    color: c.text,
+                    fontSize: 15,
+                    fontFamily: fonts.bold,
+                    letterSpacing: 1,
+                  }}
+                >
+                  {v.plate.toUpperCase()}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+          {vehicles.length > 0 && !adding ? (
+            action(
+              t("Add another vehicle", "أضف سيارة أخرى"),
+              () => setAdding(true),
+              "add-vehicle",
+              "secondary",
+            )
+          ) : (
+            <>
+              {section(t("Add a vehicle", "أضف سيارة"))}
+              <View style={{ flexDirection: "row", gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  {field("make", t("Make", "الشركة"), false, {
+                    placeholder: "Toyota",
+                  })}
+                </View>
+                <View style={{ flex: 1 }}>
+                  {field("model", t("Model", "الطراز"), false, {
+                    placeholder: "Corolla",
+                  })}
+                </View>
+              </View>
+              <View style={{ flexDirection: "row", gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  {field("plate", t("Plate", "اللوحة"), false, {
+                    placeholder: "A 12345",
+                  })}
+                </View>
+                <View style={{ flex: 1 }}>
+                  {field("colour", t("Colour", "اللون"), false, {
+                    placeholder: t("White", "أبيض"),
+                  })}
+                </View>
+              </View>
+              {section(t("Vehicle size", "فئة السيارة"))}
+              {note(
+                suggested && !fields.size
+                  ? t(
+                      "We picked " +
+                        sizeName(suggested) +
+                        " from your model. Change it if it's wrong.",
+                      "اخترنا " +
+                        sizeName(suggested) +
+                        " حسب الطراز. غيّرها إن لم تكن صحيحة.",
+                    )
+                  : t(
+                      "The price depends on the size of the vehicle.",
+                      "يعتمد السعر على فئة السيارة.",
+                    ),
+              )}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+                {sizes.map((size) => {
+                  const selected = (fields.size ?? suggested) === size;
+                  return (
+                    <Pressable
+                      key={size}
+                      testID={"size-" + size}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => setFields((f) => ({ ...f, size }))}
+                      style={{
+                        width: "47%",
+                        flexGrow: 1,
+                        minHeight: 84,
+                        borderRadius: tokens.radius.control,
+                        padding: 14,
+                        gap: 4,
+                        borderWidth: selected ? 2 : 1,
+                        borderColor: selected ? c.accent : c.hairline,
+                        backgroundColor: selected ? c.selected : c.surface,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: c.text,
+                          fontSize: 16,
+                          fontFamily: fonts.bold,
+                        }}
+                      >
+                        {sizeName(size)}
+                      </Text>
+                      <Text
+                        style={{
+                          color: c.secondary,
+                          fontSize: 13,
+                          lineHeight: 17,
+                          fontFamily: fonts.regular,
+                        }}
+                      >
+                        {sizeHint(size)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {action(
+                t("Save vehicle", "حفظ السيارة"),
+                async () => {
+                  const make = val("make"),
+                    model = val("model"),
+                    plate = val("plate");
+                  const size = fields.size ?? suggested;
+                  if (!make || !model || !plate || !size)
+                    throw Error(
+                      t(
+                        "Enter make, model, plate and size.",
+                        "أدخل الشركة والطراز واللوحة والفئة.",
+                      ),
+                    );
+                  const v = result(
+                    await db
+                      .from("vehicles")
+                      .insert({
+                        make,
+                        model,
+                        plate,
+                        size,
+                        colour: val("colour"),
+                      })
+                      .select()
+                      .single(),
+                  ) as Vehicle;
+                  setVehicles((old) => [...old, v]);
+                  setAdding(false);
+                  save({
+                    vehicle: v.id,
+                    step: "services",
+                    service: "",
+                    extras: [],
+                    slot: "",
+                    request: "",
+                  });
+                },
+                "save-vehicle",
+              )}
+            </>
           )}
         </>
       )}
       {d.step === "services" && (
         <>
+          {vehicle &&
+            note(
+              t(
+                "Prices for your " + sizeName(vehicle.size) + ", VAT included.",
+                "أسعار فئة " + sizeName(vehicle.size) + "، شاملة الضريبة.",
+              ),
+            )}
           {catalog(true)}
+          {addons.length > 0 && section(t("Add-ons", "إضافات"))}
           {addons.map((x) =>
             button(
               name(x),
@@ -1061,7 +1254,7 @@ function Flow({
           )}
           {service &&
             action(
-              t("Choose parking", "اختر الموقف"),
+              t("Continue to parking", "التالي: الموقف"),
               () => go("location"),
               "parking",
             )}
@@ -1071,198 +1264,539 @@ function Flow({
         <>
           {addresses.length > 0 &&
             section(t("Saved parking", "المواقف المحفوظة"))}
-          {addresses.map((a) =>
-            button(
-              a.building + " · " + a.bay,
-              () =>
-                save({ address: a.id, step: "time", slot: "", request: "" }),
-              "address-" + a.id,
-            ),
-          )}
-          {section(t("Add a parking spot", "أضف موقفاً"))}
-          {note(t("Choose a covered community", "اختر منطقة ضمن التغطية"))}
-          {communities.map((cm) =>
-            button(
-              name(cm),
-              () => setFields((f) => ({ ...f, community: cm.id })),
-              "community-" + cm.id,
-              fields.community === cm.id,
-            ),
-          )}
-          {field("building", t("Building", "المبنى"))}
-          {field("bay", t("Parking bay", "رقم الموقف"))}
-          {field("level", t("Parking level", "الطابق"))}
-          {field("notes", t("Access notes", "ملاحظات الدخول"))}
-          {(Platform.OS === "ios" ||
-            !!process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY) && (
-            <>
-              {note(
-                t(
-                  "Tap the map to pin your parking spot",
-                  "اضغط على الخريطة لتحديد موقفك",
-                ),
-              )}
-              <MapView
-                style={{ height: 220 }}
-                initialRegion={{
-                  latitude: 25.12,
-                  longitude: 55.21,
-                  latitudeDelta: 0.35,
-                  longitudeDelta: 0.35,
-                }}
-                onPress={(event) => {
-                  const { latitude, longitude } = event.nativeEvent.coordinate;
-                  setFields((old) => ({
-                    ...old,
-                    lat: String(latitude),
-                    lng: String(longitude),
-                  }));
+          {addresses.map((a) => (
+            <Pressable
+              key={a.id}
+              testID={"address-" + a.id}
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() =>
+                save({ address: a.id, step: "time", slot: "", request: "" })
+              }
+              style={({ pressed }) => ({
+                minHeight: 72,
+                borderRadius: tokens.radius.card,
+                padding: 16,
+                gap: 4,
+                backgroundColor: pressed ? c.selected : c.surface,
+                borderWidth: d.address === a.id ? 2 : 1,
+                borderColor: d.address === a.id ? c.accent : c.hairline,
+              })}
+            >
+              <Text
+                style={{ color: c.text, fontSize: 17, fontFamily: fonts.bold }}
+              >
+                {a.building}
+              </Text>
+              <Text
+                style={{
+                  color: c.secondary,
+                  fontSize: 14,
+                  fontFamily: fonts.regular,
                 }}
               >
-                {val("lat") &&
-                val("lng") &&
-                Math.abs(Number(val("lat"))) <= 90 &&
-                Math.abs(Number(val("lng"))) <= 180 ? (
-                  <Marker
-                    coordinate={{
-                      latitude: Number(val("lat")),
-                      longitude: Number(val("lng")),
-                    }}
-                  />
-                ) : null}
-              </MapView>
-            </>
-          )}
-          {field("lat", t("Map pin latitude (optional)", "خط العرض (اختياري)"))}
-          {field(
-            "lng",
-            t("Map pin longitude (optional)", "خط الطول (اختياري)"),
-          )}
-          {action(
-            t("Save parking", "حفظ الموقف"),
-            async () => {
-              const building = val("building"),
-                bay = val("bay"),
-                community_id = fields.community;
-              if (!building || !bay || !community_id)
-                throw Error(
-                  t(
-                    "Choose a community and enter building and bay.",
-                    "اختر المنطقة وأدخل المبنى والموقف.",
+                {[
+                  communityName(a.community_id),
+                  a.parking_level && t("Level ", "الطابق ") + a.parking_level,
+                  t("Bay ", "الموقف ") + a.bay,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+            </Pressable>
+          ))}
+          {addresses.length > 0 && !addingParking ? (
+            action(
+              t("Add another parking spot", "أضف موقفاً آخر"),
+              () => setAddingParking(true),
+              "add-parking",
+              "secondary",
+            )
+          ) : (
+            <>
+              {section(t("Community", "المنطقة"))}
+              {note(
+                t(
+                  "We currently wash in these communities.",
+                  "نخدم حالياً هذه المناطق.",
+                ),
+              )}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {communities.map((cm) => {
+                  const selected = fields.community === cm.id;
+                  return (
+                    <Pressable
+                      key={cm.id}
+                      testID={"community-" + cm.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() =>
+                        setFields((f) => ({ ...f, community: cm.id }))
+                      }
+                      style={{
+                        minHeight: 44,
+                        paddingHorizontal: 16,
+                        borderRadius: 999,
+                        justifyContent: "center",
+                        borderWidth: selected ? 2 : 1,
+                        borderColor: selected ? c.accent : c.hairline,
+                        backgroundColor: selected ? c.selected : c.surface,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: selected ? c.accent : c.text,
+                          fontSize: 15,
+                          fontFamily: selected ? fonts.semibold : fonts.medium,
+                        }}
+                      >
+                        {name(cm)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {section(t("Where is the car parked?", "أين تقف السيارة؟"))}
+              {field(
+                "building",
+                t("Building or tower", "المبنى أو البرج"),
+                false,
+                {
+                  placeholder: t("Marina Heights", "مارينا هايتس"),
+                },
+              )}
+              <View style={{ flexDirection: "row", gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  {field("level", t("Parking level", "الطابق"), false, {
+                    placeholder: "B2",
+                  })}
+                </View>
+                <View style={{ flex: 1 }}>
+                  {field("bay", t("Bay number", "رقم الموقف"), false, {
+                    placeholder: "114",
+                  })}
+                </View>
+              </View>
+              {field(
+                "notes",
+                t("Access notes (optional)", "ملاحظات الدخول (اختياري)"),
+                false,
+                {
+                  placeholder: t(
+                    "Gate code, ask security…",
+                    "رمز البوابة، اسأل الأمن…",
                   ),
-                );
-              const latitude = val("lat") ? Number(val("lat")) : null,
-                longitude = val("lng") ? Number(val("lng")) : null;
-              if (
-                (latitude === null) !== (longitude === null) ||
-                (latitude !== null &&
-                  (!Number.isFinite(latitude) || Math.abs(latitude) > 90)) ||
-                (longitude !== null &&
-                  (!Number.isFinite(longitude) || Math.abs(longitude) > 180))
-              )
-                throw Error(
-                  t("Enter valid coordinates.", "أدخل إحداثيات صحيحة."),
-                );
-              const a = result(
-                await db
-                  .from("addresses")
-                  .insert({
-                    building,
-                    bay,
-                    community_id,
-                    parking_level: val("level"),
-                    access_notes: val("notes"),
-                    latitude,
-                    longitude,
-                  })
-                  .select()
-                  .single(),
-              ) as Address;
-              setAddresses((old) => [...old, a]);
-              save({ address: a.id, step: "time", slot: "", request: "" });
-            },
-            "save-parking",
+                },
+              )}
+              {(Platform.OS === "ios" ||
+                !!process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY) && (
+                <>
+                  {note(
+                    t(
+                      "Tap the map to pin your parking spot",
+                      "اضغط على الخريطة لتحديد موقفك",
+                    ),
+                  )}
+                  <View
+                    style={{
+                      borderRadius: tokens.radius.card,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <MapView
+                      style={{ height: 220 }}
+                      initialRegion={{
+                        latitude: 25.12,
+                        longitude: 55.21,
+                        latitudeDelta: 0.35,
+                        longitudeDelta: 0.35,
+                      }}
+                      onPress={(event) => {
+                        const { latitude, longitude } =
+                          event.nativeEvent.coordinate;
+                        setFields((old) => ({
+                          ...old,
+                          lat: String(latitude),
+                          lng: String(longitude),
+                        }));
+                      }}
+                    >
+                      {val("lat") &&
+                      val("lng") &&
+                      Math.abs(Number(val("lat"))) <= 90 &&
+                      Math.abs(Number(val("lng"))) <= 180 ? (
+                        <Marker
+                          coordinate={{
+                            latitude: Number(val("lat")),
+                            longitude: Number(val("lng")),
+                          }}
+                        />
+                      ) : null}
+                    </MapView>
+                  </View>
+                </>
+              )}
+              {action(
+                showCoords
+                  ? t("Hide map coordinates", "إخفاء الإحداثيات")
+                  : t(
+                      "Add map coordinates (optional)",
+                      "أضف إحداثيات (اختياري)",
+                    ),
+                () => setShowCoords((v) => !v),
+                "toggle-coordinates",
+                "ghost",
+              )}
+              {showCoords && (
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    {field("lat", t("Latitude", "خط العرض"), false, {
+                      keyboard: "number-pad",
+                    })}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    {field("lng", t("Longitude", "خط الطول"), false, {
+                      keyboard: "number-pad",
+                    })}
+                  </View>
+                </View>
+              )}
+              {action(
+                t("Save parking", "حفظ الموقف"),
+                async () => {
+                  const building = val("building"),
+                    bay = val("bay"),
+                    community_id = fields.community;
+                  if (!building || !bay || !community_id)
+                    throw Error(
+                      t(
+                        "Choose a community and enter building and bay.",
+                        "اختر المنطقة وأدخل المبنى والموقف.",
+                      ),
+                    );
+                  const latitude = val("lat") ? Number(val("lat")) : null,
+                    longitude = val("lng") ? Number(val("lng")) : null;
+                  if (
+                    (latitude === null) !== (longitude === null) ||
+                    (latitude !== null &&
+                      (!Number.isFinite(latitude) ||
+                        Math.abs(latitude) > 90)) ||
+                    (longitude !== null &&
+                      (!Number.isFinite(longitude) ||
+                        Math.abs(longitude) > 180))
+                  )
+                    throw Error(
+                      t("Enter valid coordinates.", "أدخل إحداثيات صحيحة."),
+                    );
+                  const a = result(
+                    await db
+                      .from("addresses")
+                      .insert({
+                        building,
+                        bay,
+                        community_id,
+                        parking_level: val("level"),
+                        access_notes: val("notes"),
+                        latitude,
+                        longitude,
+                      })
+                      .select()
+                      .single(),
+                  ) as Address;
+                  setAddresses((old) => [...old, a]);
+                  setAddingParking(false);
+                  save({ address: a.id, step: "time", slot: "", request: "" });
+                },
+                "save-parking",
+              )}
+            </>
           )}
         </>
       )}
       {d.step === "time" && (
         <>
-          {note(t("All times are in Dubai time.", "جميع المواعيد بتوقيت دبي."))}
-          {Array.from({ length: 8 }, (_, i) => dubaiDay(i)).map((day) =>
-            button(
-              dayLabel(day),
-              () => save({ day, slot: "", request: "" }),
-              "day-" + day,
-              d.day === day,
-            ),
+          {note(t("All times are Dubai time.", "جميع المواعيد بتوقيت دبي."))}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
+          >
+            {Array.from({ length: 8 }, (_, i) => dubaiDay(i)).map((day) => {
+              const selected = d.day === day;
+              return (
+                <Pressable
+                  key={day}
+                  testID={"day-" + day}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  accessibilityLabel={dayLabel(day)}
+                  onPress={() => save({ day, slot: "", request: "" })}
+                  style={{
+                    width: 64,
+                    height: 76,
+                    borderRadius: tokens.radius.control,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 2,
+                    backgroundColor: selected ? c.accent : c.surface,
+                    borderWidth: selected ? 0 : 1,
+                    borderColor: c.hairline,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: selected ? c.onAccent : c.secondary,
+                      fontSize: 13,
+                      fontFamily: fonts.medium,
+                    }}
+                  >
+                    {dayPart(day, "weekday")}
+                  </Text>
+                  <Text
+                    style={{
+                      color: selected ? c.onAccent : c.text,
+                      fontSize: 22,
+                      fontFamily: fonts.bold,
+                    }}
+                  >
+                    {dayPart(day, "day")}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          {section(dayLabel(d.day))}
+          {!quote && !msg && (
+            <ActivityIndicator color={c.accent} style={{ marginTop: 16 }} />
           )}
           {quote &&
             !slots.length &&
             note(
               t(
-                "No times available. Choose another day.",
-                "لا توجد مواعيد. اختر يوماً آخر.",
+                "No times left on this day. Choose another day.",
+                "لا توجد مواعيد متاحة في هذا اليوم. اختر يوماً آخر.",
               ),
             )}
-          {quote &&
-            slots.length > 0 &&
-            section(t("Available times", "المواعيد المتاحة"))}
-          {quote &&
-            slots.map((s) =>
-              button(
-                time(s.starts_at),
-                () =>
-                  save({
-                    slot: s.id,
-                    start: s.starts_at,
-                    total: quote.total_fils,
-                    request:
-                      Date.now().toString(36) +
-                      "-" +
-                      Math.random().toString(36).slice(2),
-                    step: "review",
-                  }),
-                "slot-" + s.id,
-              ),
-            )}
+          {quote && slots.length > 0 && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+              {slots.map((s) => (
+                <Pressable
+                  key={s.id}
+                  testID={"slot-" + s.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={clock(s.starts_at)}
+                  onPress={() =>
+                    save({
+                      slot: s.id,
+                      start: s.starts_at,
+                      total: quote.total_fils,
+                      request:
+                        Date.now().toString(36) +
+                        "-" +
+                        Math.random().toString(36).slice(2),
+                      step: "review",
+                    })
+                  }
+                  style={({ pressed }) => ({
+                    width: "30%",
+                    flexGrow: 1,
+                    minHeight: 52,
+                    borderRadius: tokens.radius.control,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderWidth: 1,
+                    borderColor: pressed ? c.accent : c.hairline,
+                    backgroundColor: pressed ? c.selected : c.surface,
+                  })}
+                >
+                  <Text
+                    style={{
+                      color: c.text,
+                      fontSize: 17,
+                      fontFamily: fonts.semibold,
+                    }}
+                  >
+                    {clock(s.starts_at)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
         </>
       )}
       {d.step === "review" && (
         <>
-          {note(
-            [
-              vehicle?.plate,
-              service && name(service),
-              ...addons.filter((a) => d.extras.includes(a.id)).map(name),
-              address?.building,
-              address?.bay,
-              d.start && time(d.start),
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          )}
+          <View
+            style={{
+              borderRadius: tokens.radius.card,
+              backgroundColor: c.surface,
+              padding: 18,
+              gap: 14,
+            }}
+          >
+            {(
+              [
+                [
+                  t("Vehicle", "السيارة"),
+                  vehicle &&
+                    vehicle.make +
+                      " " +
+                      vehicle.model +
+                      " · " +
+                      vehicle.plate.toUpperCase(),
+                ],
+                [
+                  t("Wash", "الغسيل"),
+                  [
+                    service && name(service),
+                    ...addons.filter((a) => d.extras.includes(a.id)).map(name),
+                  ]
+                    .filter(Boolean)
+                    .join(" + "),
+                ],
+                [
+                  t("Parking", "الموقف"),
+                  address &&
+                    [
+                      address.building,
+                      address.parking_level &&
+                        t("Level ", "الطابق ") + address.parking_level,
+                      t("Bay ", "الموقف ") + address.bay,
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                ],
+                [
+                  t("Time", "الموعد"),
+                  d.start && dayLabel(d.day) + " · " + clock(d.start),
+                ],
+              ] as const
+            ).map(([label, value]) => (
+              <View key={label} style={{ gap: 2 }}>
+                <Text
+                  style={{
+                    color: c.secondary,
+                    fontSize: 13,
+                    fontFamily: fonts.medium,
+                  }}
+                >
+                  {label}
+                </Text>
+                <Text
+                  style={{
+                    color: c.text,
+                    fontSize: 16,
+                    fontFamily: fonts.semibold,
+                  }}
+                >
+                  {value || "—"}
+                </Text>
+              </View>
+            ))}
+          </View>
           {address?.latitude != null &&
-            button(t("View parking on map", "عرض الموقف على الخريطة"), () =>
-              Linking.openURL(
-                "https://www.google.com/maps/search/?api=1&query=" +
-                  address.latitude +
-                  "," +
-                  address.longitude,
-              ),
+            action(
+              t("View parking on map", "عرض الموقف على الخريطة"),
+              () =>
+                Linking.openURL(
+                  "https://www.google.com/maps/search/?api=1&query=" +
+                    address.latitude +
+                    "," +
+                    address.longitude,
+                ),
+              "open-map",
+              "ghost",
             )}
+          {!quote && !msg && <ActivityIndicator color={c.accent} />}
           {quote && (
             <>
-              {note(
-                t("Subtotal", "المجموع الفرعي") + " " + money(quote.net_fils),
-              )}
-              {note(t("VAT", "الضريبة") + " " + money(quote.vat_fils))}
-              {note(
-                t("Cash due on service", "النقد المستحق عند الخدمة") +
-                  " " +
-                  money(quote.total_fils),
-              )}
+              <View
+                style={{
+                  borderRadius: tokens.radius.card,
+                  borderWidth: 1,
+                  borderColor: c.hairline,
+                  padding: 18,
+                  gap: 10,
+                }}
+              >
+                {(
+                  [
+                    [t("Subtotal", "المجموع الفرعي"), money(quote.net_fils)],
+                    [
+                      t("VAT 5%", "ضريبة القيمة المضافة 5٪"),
+                      money(quote.vat_fils),
+                    ],
+                  ] as const
+                ).map(([label, value]) => (
+                  <View
+                    key={label}
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: c.secondary,
+                        fontSize: 15,
+                        fontFamily: fonts.regular,
+                      }}
+                    >
+                      {label}
+                    </Text>
+                    <Text
+                      style={{
+                        color: c.text,
+                        fontSize: 15,
+                        fontFamily: fonts.medium,
+                      }}
+                    >
+                      {value}
+                    </Text>
+                  </View>
+                ))}
+                <View style={{ height: 1, backgroundColor: c.hairline }} />
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: c.text,
+                      fontSize: 17,
+                      fontFamily: fonts.bold,
+                    }}
+                  >
+                    {t("Total", "الإجمالي")}
+                  </Text>
+                  <Text
+                    style={{
+                      color: c.accent,
+                      fontSize: 26,
+                      fontFamily: fonts.bold,
+                    }}
+                  >
+                    {money(quote.total_fils)}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    color: c.secondary,
+                    fontSize: 14,
+                    fontFamily: fonts.regular,
+                  }}
+                >
+                  {t(
+                    "Paid in cash to the team on the day.",
+                    "يُدفع نقداً للفريق يوم الخدمة.",
+                  )}
+                </Text>
+              </View>
               {action(
-                t("Confirm cash booking", "تأكيد الحجز النقدي"),
+                t("Confirm booking", "تأكيد الحجز"),
                 confirm,
                 "confirm-cash",
               )}
@@ -1272,32 +1806,203 @@ function Flow({
       )}
       {d.step === "confirmed" && (
         <>
-          {note(t("Booking reference", "مرجع الحجز") + " " + d.request)}
+          <Animated.View
+            entering={ZoomIn.springify()
+              .damping(14)
+              .reduceMotion(ReduceMotion.System)}
+            style={{ alignItems: "center", paddingVertical: 12 }}
+          >
+            <View
+              style={{
+                width: 96,
+                height: 96,
+                borderRadius: 48,
+                backgroundColor: c.accent,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <View
+                style={{
+                  width: 40,
+                  height: 20,
+                  marginTop: -8,
+                  borderLeftWidth: 6,
+                  borderBottomWidth: 6,
+                  borderColor: c.onAccent,
+                  transform: [{ rotate: "-45deg" }],
+                }}
+              />
+            </View>
+          </Animated.View>
+          <Text
+            style={{
+              color: c.text,
+              fontSize: 17,
+              lineHeight: 24,
+              textAlign: "center",
+              fontFamily: fonts.regular,
+            }}
+          >
+            {t(
+              "Your wash is booked. Pay the team in cash when they arrive.",
+              "تم حجز الغسيل. ادفع للفريق نقداً عند وصوله.",
+            )}
+          </Text>
+          <View
+            accessible
+            style={{
+              alignSelf: "center",
+              borderRadius: tokens.radius.control,
+              backgroundColor: c.surface,
+              paddingHorizontal: 18,
+              paddingVertical: 12,
+              alignItems: "center",
+              gap: 2,
+            }}
+          >
+            <Text
+              style={{
+                color: c.secondary,
+                fontSize: 13,
+                fontFamily: fonts.medium,
+              }}
+            >
+              {t("Booking reference", "مرجع الحجز")}
+            </Text>
+            <Text
+              selectable
+              style={{
+                color: c.text,
+                fontSize: 20,
+                fontFamily: fonts.bold,
+                letterSpacing: 1.5,
+              }}
+            >
+              {reference(d.request)}
+            </Text>
+          </View>
           {action(
             t("View my bookings", "عرض حجوزاتي"),
             () => go("history"),
             "view-history",
           )}
+          {action(t("Back to home", "العودة للرئيسية"), close, "home", "ghost")}
         </>
       )}
       {d.step === "history" && (
         <>
-          {history.length === 0 &&
-            note(t("No bookings yet.", "لا توجد حجوزات بعد."))}
-          {history.map((b) => (
-            <View key={b.id}>
-              {note(
-                (services.find((s) => s.id === b.service_id)
-                  ? name(services.find((s) => s.id === b.service_id)!)
-                  : b.service_id) +
-                  " · " +
-                  time(b.starts_at) +
-                  " · " +
-                  money(b.total_fils),
+          {history.length === 0 && (
+            <View
+              style={{
+                borderRadius: tokens.radius.card,
+                backgroundColor: c.surface,
+                padding: 24,
+                gap: 14,
+                alignItems: "center",
+              }}
+            >
+              <Text
+                style={{
+                  color: c.text,
+                  fontSize: 17,
+                  fontFamily: fonts.semibold,
+                }}
+              >
+                {t("No bookings yet", "لا توجد حجوزات بعد")}
+              </Text>
+              {action(
+                t("Book a wash", "احجز غسيلاً"),
+                () => go("garage"),
+                "history-book",
               )}
-              {note(b.id)}
             </View>
-          ))}
+          )}
+          {history.map((b) => {
+            const s = services.find((x) => x.id === b.service_id);
+            return (
+              <View
+                key={b.id}
+                accessible
+                style={{
+                  borderRadius: tokens.radius.card,
+                  backgroundColor: c.surface,
+                  padding: 16,
+                  gap: 6,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    gap: 12,
+                  }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      color: c.text,
+                      fontSize: 17,
+                      fontFamily: fonts.bold,
+                    }}
+                  >
+                    {s ? name(s) : b.service_id}
+                  </Text>
+                  <Text
+                    style={{
+                      color: c.accent,
+                      fontSize: 17,
+                      fontFamily: fonts.bold,
+                    }}
+                  >
+                    {money(b.total_fils)}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    color: c.secondary,
+                    fontSize: 14,
+                    fontFamily: fonts.regular,
+                  }}
+                >
+                  {time(b.starts_at)}
+                </Text>
+                <View
+                  style={{ flexDirection: "row", gap: 8, alignItems: "center" }}
+                >
+                  {b.status && (
+                    <View
+                      style={{
+                        borderRadius: 999,
+                        paddingHorizontal: 10,
+                        paddingVertical: 3,
+                        backgroundColor: c.selected,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: c.accent,
+                          fontSize: 12,
+                          fontFamily: fonts.semibold,
+                        }}
+                      >
+                        {statusName(b.status)}
+                      </Text>
+                    </View>
+                  )}
+                  <Text
+                    style={{
+                      color: c.secondary,
+                      fontSize: 13,
+                      fontFamily: fonts.medium,
+                    }}
+                  >
+                    {reference(b.id)}
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
         </>
       )}
     </ScrollView>
