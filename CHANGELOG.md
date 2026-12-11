@@ -11,3 +11,11 @@ Added bilingual developer gallery, reusable controls, brand fonts, launcher and 
 ## Phase 2 · Backend core
 
 Added ownership policies, automatic customer profiles, Supabase auth adapters, local sample catalog, server quotes and availability endpoints, and PostgreSQL regression tests.
+
+## Phase 3 · Customer booking (implemented, live staging flow not yet verified)
+
+Added the booking flow, cash booking RPC with retry-safe reservation, per-user draft recovery and a Maestro booking flow.
+
+## Repository reconciliation
+
+Committed the Phase 2 and 3 work that existed only as local files. Moved the Windows Android build fix (`CMAKE_OBJECT_PATH_MAX=240`) out of the generated `android/` folder into the `withShortCmakeObjectPaths` config plugin so `expo prebuild` reproduces it.
