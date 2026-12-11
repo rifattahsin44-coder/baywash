@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Storage from "expo-sqlite/kv-store";
-import { palettes } from "@baywash/ui";
+import { Button, Theme, fonts, palettes, tokens } from "@baywash/ui";
 import { createBackend } from "./backend/auth";
 
 type Backend = ReturnType<typeof createBackend>;
@@ -85,6 +85,43 @@ const result = <T,>(value: {
   return value.data;
 };
 let instance: Backend | undefined;
+const journey = ["garage", "services", "location", "time", "review"] as const;
+const previous: Record<Exclude<Step, "browse">, Step> = {
+  garage: "browse",
+  services: "garage",
+  location: "services",
+  time: "location",
+  review: "time",
+  confirmed: "history",
+  history: "browse",
+};
+function Tick({ color, ink }: { color: string; ink: string }) {
+  return (
+    <View
+      accessible={false}
+      style={{
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: color,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <View
+        style={{
+          width: 10,
+          height: 5,
+          marginTop: -2,
+          borderLeftWidth: 2,
+          borderBottomWidth: 2,
+          borderColor: ink,
+          transform: [{ rotate: "-45deg" }],
+        }}
+      />
+    </View>
+  );
+}
 export function Booking({
   dark,
   ar,
@@ -120,23 +157,18 @@ export function Booking({
         direction: ar ? "rtl" : "ltr",
       }}
     >
-      <Pressable
-        accessibilityRole="button"
-        onPress={close}
-        style={{ padding: 16 }}
-      >
-        <Text style={{ color: c.accent }}>{ar ? "رجوع" : "Back"}</Text>
-      </Pressable>
       {!backend ? (
-        <Text style={{ padding: 20, color: c.text }}>
+        <Text style={{ padding: 24, color: c.text, fontFamily: fonts.regular }}>
           {ar
             ? "يجب إعداد اتصال Supabase لهذا الإصدار."
             : "This build needs the Supabase URL and publishable key."}
         </Text>
       ) : !ready ? (
-        <ActivityIndicator />
+        <ActivityIndicator color={c.accent} style={{ marginTop: 48 }} />
       ) : (
-        <Flow key={user ?? "guest"} {...{ backend, user, ar, dark }} />
+        <Theme.Provider value={dark ? "dark" : "light"}>
+          <Flow key={user ?? "guest"} {...{ backend, user, ar, dark, close }} />
+        </Theme.Provider>
       )}
     </SafeAreaView>
   );
@@ -147,11 +179,13 @@ function Flow({
   user,
   ar,
   dark,
+  close,
 }: {
   backend: Backend;
   user: string | null;
   ar: boolean;
   dark: boolean;
+  close: () => void;
 }) {
   const db = backend.client,
     c = palettes[dark ? "dark" : "light"];
@@ -161,6 +195,8 @@ function Flow({
     new Intl.NumberFormat(ar ? "ar-AE" : "en-AE", {
       style: "currency",
       currency: "AED",
+      minimumFractionDigits: fils % 100 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
     }).format(fils / 100);
   const time = (date: string) =>
     new Intl.DateTimeFormat(ar ? "ar-AE" : "en-GB", {
@@ -170,6 +206,16 @@ function Flow({
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(date));
+  const dayLabel = (day: string) => {
+    if (day === dubaiDay(0)) return t("Today", "اليوم");
+    if (day === dubaiDay(1)) return t("Tomorrow", "غداً");
+    return new Intl.DateTimeFormat(ar ? "ar-AE" : "en-GB", {
+      timeZone: "UTC",
+      weekday: "long",
+      day: "numeric",
+      month: "short",
+    }).format(new Date(day + "T00:00:00Z"));
+  };
   const key = "booking.v1." + user;
   const [d, setDraft] = useState<Draft>(() => {
     try {
@@ -185,6 +231,7 @@ function Flow({
     [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [fields, setFields] = useState<Record<string, string>>({});
+  const [focus, setFocus] = useState("");
   const [services, setServices] = useState<Service[]>([]),
     [addons, setAddons] = useState<Named[]>([]),
     [communities, setCommunities] = useState<Named[]>([]);
@@ -201,7 +248,7 @@ function Flow({
     [history, setHistory] = useState<Receipt[]>([]);
   const [refresh, reload] = useState(0),
     [signed, setSigned] = useState(false),
-    [sms, setSms] = useState(false);
+    [codeSent, setCodeSent] = useState(false);
   const vehicle = vehicles.find((v) => v.id === d.vehicle),
     address = addresses.find((a) => a.id === d.address),
     service = services.find((s) => s.id === d.service);
@@ -297,6 +344,7 @@ function Flow({
       lock.current = false;
     }
   }
+  // A selectable row: vehicles, communities, add-ons, days and times.
   const button = (
     label: string,
     fn: () => void | Promise<void>,
@@ -307,42 +355,144 @@ function Flow({
       key={id ?? label}
       testID={id}
       accessibilityRole="button"
+      accessibilityState={{ selected, disabled: busy }}
       disabled={busy}
       onPress={() => void run(fn)}
-      style={{
-        padding: 14,
-        borderWidth: 1,
-        borderRadius: 12,
-        borderColor: selected ? c.accent : c.border,
-        backgroundColor: selected ? c.selected : c.surface,
-      }}
+      android_ripple={{ color: c.selected }}
+      style={({ pressed }) => ({
+        minHeight: 56,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        borderRadius: tokens.radius.control,
+        borderWidth: selected ? 2 : 1,
+        borderColor: selected ? c.accent : c.hairline,
+        backgroundColor: selected
+          ? c.selected
+          : pressed
+            ? c.selected
+            : c.surface,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+      })}
     >
-      <Text style={{ color: c.text, fontWeight: selected ? "700" : "500" }}>
-        {selected ? "✓ " : ""}
+      <Text
+        style={{
+          flex: 1,
+          color: c.text,
+          fontSize: 16,
+          fontFamily: selected ? fonts.semibold : fonts.medium,
+        }}
+      >
         {label}
       </Text>
+      {selected && <Tick color={c.accent} ink={c.onAccent} />}
     </Pressable>
   );
-  const note = (label: string) => (
-    <Text style={{ color: c.secondary, fontSize: 16 }}>{label}</Text>
+  // The one main action of a step.
+  const action = (
+    label: string,
+    fn: () => void | Promise<void>,
+    id?: string,
+    variant: "primary" | "secondary" | "ghost" = "primary",
+  ) => (
+    <Button
+      key={id ?? label}
+      testID={id}
+      label={label}
+      variant={variant}
+      loading={busy && variant === "primary"}
+      disabled={busy}
+      onPress={() => void run(fn)}
+    />
   );
-  const field = (id: string, label: string, secret = false) => (
-    <View key={id}>
-      <Text style={{ color: c.text }}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        testID={id}
-        value={fields[id] ?? ""}
-        onChangeText={(v) => setFields((f) => ({ ...f, [id]: v }))}
-        secureTextEntry={secret}
-        autoCapitalize="none"
+  const note = (label: string) => (
+    <Text
+      style={{
+        color: c.secondary,
+        fontSize: 15,
+        lineHeight: 21,
+        fontFamily: fonts.regular,
+      }}
+    >
+      {label}
+    </Text>
+  );
+  const section = (label: string) => (
+    <Text
+      accessibilityRole="header"
+      style={{
+        color: c.text,
+        fontSize: 17,
+        fontFamily: fonts.semibold,
+        marginTop: 8,
+      }}
+    >
+      {label}
+    </Text>
+  );
+  const field = (
+    id: string,
+    label: string,
+    secret = false,
+    options: {
+      keyboard?: "default" | "email-address" | "phone-pad" | "number-pad";
+      prefix?: string;
+      autoComplete?: "email" | "password" | "tel-national" | "one-time-code";
+      placeholder?: string;
+    } = {},
+  ) => (
+    <View key={id} style={{ gap: 6 }}>
+      <Text style={{ color: c.text, fontSize: 14, fontFamily: fonts.medium }}>
+        {label}
+      </Text>
+      <View
         style={{
-          borderBottomWidth: 1,
-          borderColor: c.border,
-          color: c.text,
-          minHeight: 48,
+          flexDirection: "row",
+          alignItems: "center",
+          minHeight: 56,
+          borderRadius: tokens.radius.control,
+          borderWidth: focus === id ? 2 : 1,
+          borderColor: focus === id ? c.accent : c.border,
+          backgroundColor: c.background,
+          paddingHorizontal: 16,
+          gap: 10,
+          direction: "ltr",
         }}
-      />
+      >
+        {options.prefix && (
+          <Text
+            style={{ color: c.text, fontSize: 17, fontFamily: fonts.semibold }}
+          >
+            {options.prefix}
+          </Text>
+        )}
+        <TextInput
+          accessibilityLabel={label}
+          testID={id}
+          value={fields[id] ?? ""}
+          onChangeText={(v) => setFields((f) => ({ ...f, [id]: v }))}
+          onFocus={() => setFocus(id)}
+          onBlur={() => setFocus("")}
+          secureTextEntry={secret}
+          autoCapitalize="none"
+          keyboardType={options.keyboard ?? "default"}
+          autoComplete={options.autoComplete}
+          textContentType={
+            options.autoComplete === "one-time-code" ? "oneTimeCode" : undefined
+          }
+          placeholder={options.placeholder}
+          placeholderTextColor={c.secondary}
+          style={{
+            flex: 1,
+            minHeight: 54,
+            color: c.text,
+            fontSize: 17,
+            fontFamily: fonts.regular,
+            textAlign: ar && !options.prefix ? "right" : "left",
+          }}
+        />
+      </View>
     </View>
   );
   const val = (id: string) => (fields[id] ?? "").trim();
@@ -362,31 +512,171 @@ function Flow({
       (p) => p.service_id === id && (!vehicle || p.size === vehicle.size),
     );
   function catalog(select: boolean) {
+    if (!services.length && !msg)
+      return [0, 1, 2].map((i) => (
+        <View
+          key={"skeleton-" + i}
+          accessible
+          accessibilityLabel={t("Loading services", "جارٍ تحميل الخدمات")}
+          accessibilityState={{ busy: true }}
+          style={{
+            height: 132,
+            borderRadius: tokens.radius.card,
+            backgroundColor: c.surface,
+          }}
+        />
+      ));
     return services.map((s) => {
       const ps = pricesFor(s.id);
       if (!ps.length) return null;
-      const label =
-        name(s) +
-        " · " +
-        money(Math.min(...ps.map((p) => p.fils))) +
-        " · " +
-        s.minutes +
-        t(" min", " دقيقة");
-      return (
-        <View key={s.id} style={{ gap: 5 }}>
-          {select
-            ? button(
-                label,
-                () => save({ service: s.id, slot: "", request: "" }),
-                "service-" + s.id,
-                d.service === s.id,
-              )
-            : note(label)}
-          {note((ar ? s.includes_ar : s.includes_en).join(" · "))}
+      const from = Math.min(...ps.map((p) => p.fils));
+      const varies = new Set(ps.map((p) => p.fils)).size > 1;
+      const selected = select && d.service === s.id;
+      const includes = (ar ? s.includes_ar : s.includes_en).slice(0, 4);
+      const body = (
+        <>
+          <View
+            style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
+          >
+            <View style={{ flex: 1, gap: 8 }}>
+              <Text
+                style={{ color: c.text, fontSize: 19, fontFamily: fonts.bold }}
+              >
+                {name(s)}
+              </Text>
+              <View
+                style={{
+                  alignSelf: "flex-start",
+                  borderRadius: 999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  backgroundColor: c.selected,
+                }}
+              >
+                <Text
+                  style={{
+                    color: c.accent,
+                    fontSize: 13,
+                    fontFamily: fonts.semibold,
+                  }}
+                >
+                  {s.minutes + t(" min", " دقيقة")}
+                </Text>
+              </View>
+            </View>
+            <View style={{ alignItems: "flex-end", gap: 2 }}>
+              {varies && (
+                <Text
+                  style={{
+                    color: c.secondary,
+                    fontSize: 12,
+                    fontFamily: fonts.medium,
+                  }}
+                >
+                  {t("from", "يبدأ من")}
+                </Text>
+              )}
+              <Text
+                style={{
+                  color: c.accent,
+                  fontSize: 21,
+                  fontFamily: fonts.bold,
+                }}
+              >
+                {money(from)}
+              </Text>
+            </View>
+          </View>
+          {includes.length > 0 && (
+            <View style={{ gap: 6 }}>
+              {includes.map((item) => (
+                <View
+                  key={item}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: c.highlight,
+                    }}
+                  />
+                  <Text
+                    style={{
+                      flex: 1,
+                      color: c.secondary,
+                      fontSize: 14,
+                      fontFamily: fonts.regular,
+                    }}
+                  >
+                    {item}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </>
+      );
+      const card = {
+        borderRadius: tokens.radius.card,
+        padding: 18,
+        gap: 14,
+        borderWidth: selected ? 2 : 1,
+        borderColor: selected ? c.accent : c.hairline,
+        backgroundColor: selected ? c.selected : c.surface,
+      } as const;
+      return select ? (
+        <Pressable
+          key={s.id}
+          testID={"service-" + s.id}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: selected }}
+          accessibilityLabel={
+            name(s) +
+            ", " +
+            s.minutes +
+            t(" minutes, ", " دقيقة، ") +
+            money(from)
+          }
+          onPress={() => save({ service: s.id, slot: "", request: "" })}
+          style={card}
+        >
+          {body}
+        </Pressable>
+      ) : (
+        <View key={s.id} accessible style={card}>
+          {body}
         </View>
       );
     });
   }
+  const localPhone = () => {
+    const digits = val("phone")
+      .replace(/[^0-9]/g, "")
+      .replace(/^0/, "");
+    if (!/^5[0-9]{8}$/.test(digits))
+      throw Error(
+        t(
+          "Enter a UAE mobile number, for example 50 123 4567.",
+          "أدخل رقم جوال إماراتي، مثل 50 123 4567.",
+        ),
+      );
+    return "+971" + digits;
+  };
+  const friendly = (e: { message: string }) =>
+    /sms|provider|phone/i.test(e.message)
+      ? Error(
+          t(
+            "Phone sign-in isn't switched on yet. Please use email for now.",
+            "تسجيل الدخول بالهاتف غير مفعّل بعد. يرجى استخدام البريد الإلكتروني حالياً.",
+          ),
+        )
+      : Error(e.message);
   async function confirm() {
     if (!vehicle || !address || !quote || !user || !d.request)
       throw Error(t("Review your selections again", "راجع اختياراتك"));
@@ -414,83 +704,221 @@ function Flow({
     save({ ...blank(), step: "confirmed", request: receipt.id });
     reload((n) => n + 1);
   }
+  const position = (journey as readonly string[]).indexOf(d.step);
   return (
     <ScrollView
       key={d.step}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ padding: 20, gap: 12 }}
+      contentContainerStyle={{
+        paddingHorizontal: 24,
+        paddingTop: 4,
+        paddingBottom: 40,
+        gap: 14,
+      }}
     >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          minHeight: 48,
+        }}
+      >
+        <Pressable
+          testID="booking-back"
+          accessibilityRole="button"
+          accessibilityLabel={t("Back", "رجوع")}
+          onPress={() =>
+            d.step === "browse"
+              ? close()
+              : go(previous[d.step as Exclude<Step, "browse">])
+          }
+          hitSlop={8}
+          style={({ pressed }) => ({
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: pressed ? c.selected : c.surface,
+          })}
+        >
+          <Text
+            accessible={false}
+            style={{ color: c.text, fontSize: 20, fontFamily: fonts.semibold }}
+          >
+            {ar ? "→" : "←"}
+          </Text>
+        </Pressable>
+        {position >= 0 && (
+          <View
+            accessible
+            accessibilityLabel={t(
+              "Step " + (position + 1) + " of " + journey.length,
+              "الخطوة " + (position + 1) + " من " + journey.length,
+            )}
+            style={{ flexDirection: "row", gap: 6 }}
+          >
+            {journey.map((step, i) => (
+              <View
+                key={step}
+                style={{
+                  width: i === position ? 22 : 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: i <= position ? c.accent : c.hairline,
+                }}
+              />
+            ))}
+          </View>
+        )}
+      </View>
       <Text
         accessibilityRole="header"
-        style={{ fontSize: 30, color: c.text, fontFamily: "OutfitBold" }}
+        style={{
+          fontSize: tokens.type.title,
+          lineHeight: tokens.type.title * 1.15,
+          color: c.text,
+          fontFamily: fonts.bold,
+          letterSpacing: ar ? 0 : -0.6,
+          marginBottom: 4,
+        }}
       >
         {title}
       </Text>
       {msg ? (
-        <>
-          <Text accessibilityRole="alert" style={{ color: c.text }}>
+        <View
+          accessibilityRole="alert"
+          style={{
+            borderRadius: tokens.radius.control,
+            backgroundColor: c.surface,
+            borderWidth: 1,
+            borderColor: c.hairline,
+            padding: 16,
+            gap: 10,
+          }}
+        >
+          <Text
+            style={{ color: c.text, fontSize: 15, fontFamily: fonts.regular }}
+          >
             {msg}
           </Text>
-          {button(t("Refresh", "تحديث"), () => reload((n) => n + 1))}
-        </>
+          {action(
+            t("Try again", "إعادة المحاولة"),
+            () => reload((n) => n + 1),
+            undefined,
+            "secondary",
+          )}
+        </View>
       ) : null}
-      {busy && <ActivityIndicator />}
       {d.step === "browse" && (
         <>
+          {note(
+            t(
+              "Prices include 5% VAT. You pay cash when the team arrives.",
+              "الأسعار تشمل ضريبة 5٪. تدفع نقداً عند وصول الفريق.",
+            ),
+          )}
           {catalog(false)}
           {user ? (
-            <>
-              {button(
+            <View style={{ gap: 12, marginTop: 8 }}>
+              {action(
                 t("Book a wash", "احجز غسيلاً"),
                 () => go("garage"),
                 "book",
               )}
-              {button(t("Booking history", "سجل الحجوزات"), () =>
-                go("history"),
+              {action(
+                t("My bookings", "حجوزاتي"),
+                () => go("history"),
+                "history",
+                "secondary",
               )}
-              {button(t("Sign out", "تسجيل الخروج"), async () => {
-                const r = await db.auth.signOut();
-                if (r.error) throw r.error;
-              })}
-            </>
-          ) : (
-            <>
-              {button(t("Continue with phone", "المتابعة بالهاتف"), () => {
-                setSms(true);
-                setSigned(false);
-              })}
-              {button(
-                t("Continue with email", "المتابعة بالبريد الإلكتروني"),
-                () => {
-                  setSigned(true);
-                  setSms(false);
+              {action(
+                t("Sign out", "تسجيل الخروج"),
+                async () => {
+                  const r = await db.auth.signOut();
+                  if (r.error) throw r.error;
                 },
-                "email-auth",
+                "sign-out",
+                "ghost",
               )}
-              {sms && (
+            </View>
+          ) : (
+            <View
+              style={{
+                marginTop: 12,
+                borderRadius: tokens.radius.card,
+                borderWidth: 1,
+                borderColor: c.hairline,
+                padding: 20,
+                gap: 14,
+              }}
+            >
+              <Text
+                accessibilityRole="header"
+                style={{ color: c.text, fontSize: 21, fontFamily: fonts.bold }}
+              >
+                {t("Sign in to book", "سجّل الدخول للحجز")}
+              </Text>
+              {!signed ? (
                 <>
-                  {field(
-                    "phone",
-                    t("Phone with country code", "الهاتف مع رمز الدولة"),
+                  {note(
+                    t(
+                      "We'll text you a 6-digit code. No password needed.",
+                      "سنرسل لك رمزاً من 6 أرقام. لا حاجة لكلمة مرور.",
+                    ),
                   )}
-                  {button(t("Send code", "إرسال الرمز"), async () => {
-                    result(await backend.requestPhoneCode(val("phone")));
-                    setMsg(t("Check your text messages", "تحقق من رسائلك"));
+                  {field("phone", t("Mobile number", "رقم الجوال"), false, {
+                    keyboard: "phone-pad",
+                    prefix: "+971",
+                    autoComplete: "tel-national",
+                    placeholder: "50 123 4567",
                   })}
-                  {field("otp", t("Six-digit code", "الرمز من ستة أرقام"))}
-                  {button(t("Verify", "تحقق"), async () => {
-                    result(
-                      await backend.verifyPhoneCode(val("phone"), val("otp")),
-                    );
-                  })}
+                  {codeSent &&
+                    field("otp", t("6-digit code", "الرمز من 6 أرقام"), false, {
+                      keyboard: "number-pad",
+                      autoComplete: "one-time-code",
+                    })}
+                  {codeSent
+                    ? action(
+                        t("Verify and continue", "تحقق وتابع"),
+                        async () => {
+                          const r = await backend.verifyPhoneCode(
+                            localPhone(),
+                            val("otp"),
+                          );
+                          if (r.error) throw friendly(r.error);
+                        },
+                        "verify-code",
+                      )
+                    : action(
+                        t("Send code", "إرسال الرمز"),
+                        async () => {
+                          const r =
+                            await backend.requestPhoneCode(localPhone());
+                          if (r.error) throw friendly(r.error);
+                          setCodeSent(true);
+                        },
+                        "send-code",
+                      )}
+                  {action(
+                    t("Use email instead", "استخدم البريد الإلكتروني"),
+                    () => setSigned(true),
+                    "email-auth",
+                    "ghost",
+                  )}
                 </>
-              )}
-              {signed && (
+              ) : (
                 <>
-                  {field("email", t("Email", "البريد الإلكتروني"))}
-                  {field("password", t("Password", "كلمة المرور"), true)}
-                  {button(
-                    t("Sign in", "دخول"),
+                  {field("email", t("Email", "البريد الإلكتروني"), false, {
+                    keyboard: "email-address",
+                    autoComplete: "email",
+                  })}
+                  {field("password", t("Password", "كلمة المرور"), true, {
+                    autoComplete: "password",
+                  })}
+                  {action(
+                    t("Sign in", "تسجيل الدخول"),
                     async () => {
                       const r = await backend.signInEmail(
                         val("email"),
@@ -500,29 +928,41 @@ function Flow({
                     },
                     "sign-in",
                   )}
-                  {button(t("Create account", "إنشاء حساب"), async () => {
-                    const data = result(
-                      await backend.signUpEmail(
-                        val("email"),
-                        fields.password ?? "",
-                      ),
-                    );
-                    if (!data.session)
-                      setMsg(
-                        t(
-                          "Check your email to confirm your account.",
-                          "راجع بريدك لتأكيد الحساب.",
+                  {action(
+                    t("Create an account", "إنشاء حساب"),
+                    async () => {
+                      const data = result(
+                        await backend.signUpEmail(
+                          val("email"),
+                          fields.password ?? "",
                         ),
                       );
-                  })}
+                      if (!data.session)
+                        setMsg(
+                          t(
+                            "Check your email to confirm your account.",
+                            "راجع بريدك لتأكيد الحساب.",
+                          ),
+                        );
+                    },
+                    "create-account",
+                    "secondary",
+                  )}
+                  {action(
+                    t("Use phone instead", "استخدم الهاتف"),
+                    () => setSigned(false),
+                    "phone-auth",
+                    "ghost",
+                  )}
                 </>
               )}
-            </>
+            </View>
           )}
         </>
       )}
       {d.step === "garage" && (
         <>
+          {vehicles.length > 0 && section(t("Your vehicles", "سياراتك"))}
           {vehicles.map((v) =>
             button(
               v.make + " " + v.model + " · " + v.plate,
@@ -538,10 +978,18 @@ function Flow({
               "vehicle-" + v.id,
             ),
           )}
+          {section(t("Add a vehicle", "أضف سيارة"))}
           {field("make", t("Make", "الشركة"))}
           {field("model", t("Model", "الطراز"))}
           {field("colour", t("Colour", "اللون"))}
           {field("plate", t("Plate number", "رقم اللوحة"))}
+          {section(t("Vehicle size", "فئة السيارة"))}
+          {note(
+            t(
+              "Prices depend on size. We'll suggest one from the model when we know it.",
+              "تعتمد الأسعار على الفئة. نقترحها من الطراز عندما نعرفه.",
+            ),
+          )}
           {(["sedan", "suv", "large_suv", "bike"] as const).map((size, i) =>
             button(
               t(
@@ -553,7 +1001,7 @@ function Flow({
               fields.size === size,
             ),
           )}
-          {button(
+          {action(
             t("Save vehicle", "حفظ السيارة"),
             async () => {
               const make = val("make"),
@@ -612,7 +1060,7 @@ function Flow({
             ),
           )}
           {service &&
-            button(
+            action(
               t("Choose parking", "اختر الموقف"),
               () => go("location"),
               "parking",
@@ -621,6 +1069,8 @@ function Flow({
       )}
       {d.step === "location" && (
         <>
+          {addresses.length > 0 &&
+            section(t("Saved parking", "المواقف المحفوظة"))}
           {addresses.map((a) =>
             button(
               a.building + " · " + a.bay,
@@ -629,6 +1079,7 @@ function Flow({
               "address-" + a.id,
             ),
           )}
+          {section(t("Add a parking spot", "أضف موقفاً"))}
           {note(t("Choose a covered community", "اختر منطقة ضمن التغطية"))}
           {communities.map((cm) =>
             button(
@@ -687,7 +1138,7 @@ function Flow({
             "lng",
             t("Map pin longitude (optional)", "خط الطول (اختياري)"),
           )}
-          {button(
+          {action(
             t("Save parking", "حفظ الموقف"),
             async () => {
               const building = val("building"),
@@ -739,7 +1190,7 @@ function Flow({
           {note(t("All times are in Dubai time.", "جميع المواعيد بتوقيت دبي."))}
           {Array.from({ length: 8 }, (_, i) => dubaiDay(i)).map((day) =>
             button(
-              day,
+              dayLabel(day),
               () => save({ day, slot: "", request: "" }),
               "day-" + day,
               d.day === day,
@@ -753,6 +1204,9 @@ function Flow({
                 "لا توجد مواعيد. اختر يوماً آخر.",
               ),
             )}
+          {quote &&
+            slots.length > 0 &&
+            section(t("Available times", "المواعيد المتاحة"))}
           {quote &&
             slots.map((s) =>
               button(
@@ -807,7 +1261,7 @@ function Flow({
                   " " +
                   money(quote.total_fils),
               )}
-              {button(
+              {action(
                 t("Confirm cash booking", "تأكيد الحجز النقدي"),
                 confirm,
                 "confirm-cash",
@@ -819,7 +1273,7 @@ function Flow({
       {d.step === "confirmed" && (
         <>
           {note(t("Booking reference", "مرجع الحجز") + " " + d.request)}
-          {button(
+          {action(
             t("View my bookings", "عرض حجوزاتي"),
             () => go("history"),
             "view-history",
@@ -846,22 +1300,6 @@ function Flow({
           ))}
         </>
       )}
-      {d.step !== "browse" &&
-        button(t("Back", "رجوع"), () =>
-          go(
-            (
-              {
-                garage: "browse",
-                services: "garage",
-                location: "services",
-                time: "location",
-                review: "time",
-                confirmed: "history",
-                history: "browse",
-              } as const
-            )[d.step as Exclude<Step, "browse">],
-          ),
-        )}
     </ScrollView>
   );
 }
