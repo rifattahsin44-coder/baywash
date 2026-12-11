@@ -40,7 +40,7 @@ adb devices | findstr /r /c:"emulator-[0-9]*.device" >nul
 if errorlevel 1 (
   echo Starting emulator %AVD% >> "%LOG%"
   echo Starting the Android emulator...
-  start "BayWash emulator" emulator -avd %AVD%
+  start "BayWash emulator" emulator -avd %AVD% -no-snapshot-load
 )
 set /a TRIES=0
 :boot
