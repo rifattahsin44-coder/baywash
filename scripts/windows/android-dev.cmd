@@ -20,8 +20,18 @@ echo === BayWash android-dev %DATE% %TIME% > "%LOG%"
 git log --oneline -1 >> "%LOG%" 2>&1
 echo BayWash: preparing the Android preview. Progress: %LOG%
 
+echo === stop the previous BayWash Metro on port %PORT% >> "%LOG%"
+rem Metro watches node_modules, and Windows then refuses pnpm's file moves.
+for /f "tokens=5" %%p in ('netstat -ano ^| findstr /r /c:":%PORT% .*LISTENING"') do taskkill /pid %%p /t /f >> "%LOG%" 2>&1
+timeout /t 2 /nobreak > nul
+
 echo === install >> "%LOG%"
-call %PNPM% install --frozen-lockfile --config.confirm-modules-purge=false < nul >> "%LOG%" 2>&1 || goto :failed
+call %PNPM% install --frozen-lockfile --config.confirm-modules-purge=false < nul >> "%LOG%" 2>&1
+if errorlevel 1 (
+  echo INSTALL_RETRY >> "%LOG%"
+  timeout /t 5 /nobreak > nul
+  call %PNPM% install --frozen-lockfile --config.confirm-modules-purge=false < nul >> "%LOG%" 2>&1 || goto :failed
+)
 
 echo === emulator >> "%LOG%"
 adb start-server >> "%LOG%" 2>&1
@@ -41,13 +51,8 @@ cd /d "%ROOT%\apps\mobile" || goto :failed
 call node ..\..\node_modules\expo\bin\cli prebuild --platform android --no-install >> "%LOG%" 2>&1 || goto :failed
 
 echo === metro >> "%LOG%"
-netstat -ano | findstr /r /c:":%PORT% .*LISTENING" >nul
-if errorlevel 1 (
-  start "BayWash Metro (keep open)" /d "%ROOT%\apps\mobile" cmd /k node ..\..\node_modules\expo\bin\cli start --dev-client --port %PORT% --clear
-  echo METRO_STARTED >> "%LOG%"
-) else (
-  echo METRO_ALREADY_RUNNING >> "%LOG%"
-)
+start "BayWash Metro (keep open)" /d "%ROOT%\apps\mobile" cmd /k node ..\..\node_modules\expo\bin\cli start --dev-client --port %PORT% --clear
+echo METRO_STARTED >> "%LOG%"
 adb reverse tcp:%PORT% tcp:%PORT% >> "%LOG%" 2>&1
 
 echo === build and install %TIME% >> "%LOG%"
