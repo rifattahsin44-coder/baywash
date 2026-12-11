@@ -2,5 +2,5 @@
   "name": "@baywash/shared",
   "version": "0.1.0",
   "private": true,
-  "main": "./src/preferences.ts"
+  "main": "./src/index.ts"
 }

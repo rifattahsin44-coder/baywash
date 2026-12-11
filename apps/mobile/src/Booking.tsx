@@ -16,12 +16,15 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Storage from "expo-sqlite/kv-store";
 import { Button, Theme, fonts, palettes, tokens } from "@baywash/ui";
 import { getBackend, type Backend } from "./backend";
+import { VehicleForm } from "./VehicleForm";
+import { parsePlate, vehicleColours } from "@baywash/shared";
 
 type Vehicle = {
   id: string;
   make: string;
   model: string;
   plate: string;
+  colour: string | null;
   size: string;
 };
 type Address = {
@@ -216,7 +219,6 @@ function Flow({
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(date));
-  const sizes = ["sedan", "suv", "large_suv", "bike"] as const;
   const sizeName = (size: string) =>
     ({
       sedan: t("Sedan", "سيدان"),
@@ -297,9 +299,6 @@ function Flow({
     [communities, setCommunities] = useState<Named[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]),
     [addresses, setAddresses] = useState<Address[]>([]);
-  const [models, setModels] = useState<
-    { make: string; model: string; size: string }[]
-  >([]);
   const [prices, setPrices] = useState<
     { service_id: string; size: string; fils: number }[]
   >([]);
@@ -314,16 +313,10 @@ function Flow({
     const cm = communities.find((x) => x.id === id);
     return cm ? name(cm) : "";
   };
-  // Size suggested from the vehicle catalogue once make and model match.
-  const suggested = models.find(
-    (m) =>
-      m.make.toLowerCase() === (fields.make ?? "").trim().toLowerCase() &&
-      m.model.toLowerCase() === (fields.model ?? "").trim().toLowerCase(),
-  )?.size;
   useEffect(() => {
     let active = true;
     async function load() {
-      const [s, x, cm, v, a, m, p, h] = await Promise.all([
+      const [s, x, cm, v, a, p, h] = await Promise.all([
         db.from("services").select("*").eq("active", true).order("minutes"),
         db.from("addons").select("*").eq("active", true),
         db
@@ -332,7 +325,6 @@ function Flow({
           .eq("zones.active", true),
         user ? db.from("vehicles").select("*").order("created_at") : null,
         user ? db.from("addresses").select("*").order("created_at") : null,
-        db.from("vehicle_catalog").select("*"),
         db.from("service_prices").select("*"),
         user
           ? db
@@ -345,7 +337,6 @@ function Flow({
       setServices(result(s));
       setAddons(result(x));
       setCommunities(result(cm));
-      setModels(result(m));
       setPrices(result(p));
       if (v) setVehicles(result(v));
       if (a) setAddresses(result(a));
@@ -998,7 +989,14 @@ function Flow({
                       fontFamily: fonts.regular,
                     }}
                   >
-                    {sizeName(v.size)}
+                    {[
+                      sizeName(v.size),
+                      vehicleColours.find((x) => x.id === v.colour)?.[
+                        ar ? "ar" : "en"
+                      ],
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </Text>
                 </View>
                 <View
@@ -1019,7 +1017,13 @@ function Flow({
                       letterSpacing: 1,
                     }}
                   >
-                    {v.plate.toUpperCase()}
+                    {[
+                      parsePlate(v.plate).emirate?.id,
+                      parsePlate(v.plate).code,
+                      parsePlate(v.plate).number,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                   </Text>
                 </View>
               </Pressable>
@@ -1032,119 +1036,18 @@ function Flow({
                 "secondary",
               )
             ) : (
-              <>
-                {section(t("Add a vehicle", "أضف سيارة"))}
-                <View style={{ flexDirection: "row", gap: 12 }}>
-                  <View style={{ flex: 1 }}>
-                    {field("make", t("Make", "الشركة"), false, {
-                      placeholder: "Toyota",
-                    })}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    {field("model", t("Model", "الطراز"), false, {
-                      placeholder: "Corolla",
-                    })}
-                  </View>
-                </View>
-                <View style={{ flexDirection: "row", gap: 12 }}>
-                  <View style={{ flex: 1 }}>
-                    {field("plate", t("Plate", "اللوحة"), false, {
-                      placeholder: "A 12345",
-                    })}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    {field("colour", t("Colour", "اللون"), false, {
-                      placeholder: t("White", "أبيض"),
-                    })}
-                  </View>
-                </View>
-                {section(t("Vehicle size", "فئة السيارة"))}
-                {note(
-                  suggested && !fields.size
-                    ? t(
-                        "We picked " +
-                          sizeName(suggested) +
-                          " from your model. Change it if it's wrong.",
-                        "اخترنا " +
-                          sizeName(suggested) +
-                          " حسب الطراز. غيّرها إن لم تكن صحيحة.",
-                      )
-                    : t(
-                        "The price depends on the size of the vehicle.",
-                        "يعتمد السعر على فئة السيارة.",
-                      ),
-                )}
-                <View
-                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}
-                >
-                  {sizes.map((size) => {
-                    const selected = (fields.size ?? suggested) === size;
-                    return (
-                      <Pressable
-                        key={size}
-                        testID={"size-" + size}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: selected }}
-                        onPress={() => setFields((f) => ({ ...f, size }))}
-                        style={{
-                          width: "47%",
-                          flexGrow: 1,
-                          minHeight: 84,
-                          borderRadius: tokens.radius.control,
-                          padding: 14,
-                          gap: 4,
-                          borderWidth: selected ? 2 : 1,
-                          borderColor: selected ? c.accent : c.hairline,
-                          backgroundColor: selected ? c.selected : c.surface,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            color: c.text,
-                            fontSize: 16,
-                            fontFamily: fonts.bold,
-                          }}
-                        >
-                          {sizeName(size)}
-                        </Text>
-                        <Text
-                          style={{
-                            color: c.secondary,
-                            fontSize: 13,
-                            lineHeight: 17,
-                            fontFamily: fonts.regular,
-                          }}
-                        >
-                          {sizeHint(size)}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                {action(
-                  t("Save vehicle", "حفظ السيارة"),
-                  async () => {
-                    const make = val("make"),
-                      model = val("model"),
-                      plate = val("plate");
-                    const size = fields.size ?? suggested;
-                    if (!make || !model || !plate || !size)
-                      throw Error(
-                        t(
-                          "Enter make, model, plate and size.",
-                          "أدخل الشركة والطراز واللوحة والفئة.",
-                        ),
-                      );
+              <VehicleForm
+                c={c}
+                ar={ar}
+                busy={busy}
+                sizeName={sizeName}
+                sizeHint={sizeHint}
+                save={(vehicle) =>
+                  void run(async () => {
                     const v = result(
                       await db
                         .from("vehicles")
-                        .insert({
-                          make,
-                          model,
-                          plate,
-                          size,
-                          colour: val("colour"),
-                        })
+                        .insert(vehicle)
                         .select()
                         .single(),
                     ) as Vehicle;
@@ -1158,10 +1061,9 @@ function Flow({
                       slot: "",
                       request: "",
                     });
-                  },
-                  "save-vehicle",
-                )}
-              </>
+                  })
+                }
+              />
             )}
           </>
         )}

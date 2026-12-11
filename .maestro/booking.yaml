@@ -37,36 +37,23 @@ appId: ae.baywash.mobile
 - tapOn:
     id: "sign-in"
 - assertVisible: "Your garage"
+- tapOn:
+    id: "make-Toyota"
 - scrollUntilVisible:
     element:
-      id: "make"
+      id: "model-Corolla"
     direction: DOWN
 - tapOn:
-    id: "make"
-- inputText: "Toyota"
-- hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: "model"
-    direction: DOWN
+    id: "model-Corolla"
 - tapOn:
-    id: "model"
-- inputText: "Corolla"
-- hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: "plate"
-    direction: DOWN
+    id: "colour-silver"
+- tapOn:
+    id: "plate-code"
+- inputText: "E"
 - tapOn:
     id: "plate"
-- inputText: "E2E123"
+- inputText: "12345"
 - hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: "size-sedan"
-    direction: DOWN
-- tapOn:
-    id: "size-sedan"
 - scrollUntilVisible:
     element:
       id: "save-vehicle"
