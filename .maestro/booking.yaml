@@ -3,8 +3,13 @@ appId: ae.baywash.mobile
 - launchApp:
     clearState: true
 - tapOn:
+    id: "open-settings"
+- tapOn:
     id: "language-en"
-- tapOn: "Browse wash services"
+- tapOn:
+    id: "settings-back"
+- tapOn:
+    id: "browse-washes"
 - scrollUntilVisible:
     element:
       id: "email-auth"
@@ -124,7 +129,8 @@ appId: ae.baywash.mobile
 - assertVisible: "Review booking"
 - stopApp
 - launchApp
-- tapOn: "Browse wash services"
+- tapOn:
+    id: "browse-washes"
 - assertVisible: "Review booking"
 - scrollUntilVisible:
     element:

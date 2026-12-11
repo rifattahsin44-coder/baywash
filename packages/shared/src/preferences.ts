@@ -9,7 +9,8 @@ export function readPreferences(
 ): Preferences {
   const fallback: Preferences = {
     language: deviceLanguage?.split("-")[0] === "ar" ? "ar" : "en",
-    theme: "system",
+    // White-first: the light theme is the default; dark is opt-in.
+    theme: "light",
   };
   if (!raw) return fallback;
   try {
@@ -21,9 +22,12 @@ export function readPreferences(
           ? data.language
           : fallback.language,
       theme:
-        "theme" in data && (data.theme === "dark" || data.theme === "light")
+        "theme" in data &&
+        (data.theme === "dark" ||
+          data.theme === "light" ||
+          data.theme === "system")
           ? data.theme
-          : "system",
+          : fallback.theme,
     };
   } catch {
     return fallback;

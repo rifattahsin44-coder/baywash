@@ -11,7 +11,9 @@ function addCmakeObjectPathMax(gradle) {
   if (gradle.includes(MARKER)) return gradle;
   const anchor = /(\n\s*defaultConfig\s*\{\n)/;
   if (!anchor.test(gradle)) {
-    throw new Error("withShortCmakeObjectPaths: defaultConfig block not found in app/build.gradle");
+    throw new Error(
+      "withShortCmakeObjectPaths: defaultConfig block not found in app/build.gradle",
+    );
   }
   return gradle.replace(anchor, `$1${BLOCK}`);
 }

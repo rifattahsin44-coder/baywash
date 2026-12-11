@@ -12,11 +12,19 @@ import {
 } from "react-native";
 import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { palettes } from "./palette";
+// Outfit everywhere: one clean geometric sans that matches the wordmark.
+export const fonts = {
+  regular: "Outfit",
+  medium: "OutfitMedium",
+  semibold: "OutfitSemiBold",
+  bold: "OutfitBold",
+} as const;
 export const tokens = {
   space: [0, 4, 8, 12, 16, 20, 24, 32, 48],
-  radius: { control: 12, card: 20 },
-  type: { body: 17, title: 32, label: 14 },
-  motion: { fast: 160, normal: 240 },
+  radius: { control: 16, card: 20, sheet: 28, pill: 999 },
+  type: { body: 17, title: 32, display: 38, label: 14, caption: 13 },
+  control: { height: 56, compact: 48 },
+  motion: { fast: 160, normal: 240, slow: 380 },
   shadow: {
     elevation: 2,
     shadowOpacity: 0.12,
@@ -41,8 +49,9 @@ export function Label({
       accessibilityRole={heading ? "header" : undefined}
       style={{
         color: p.text,
-        fontFamily: heading ? "Bricolage" : "Figtree",
+        fontFamily: heading ? fonts.bold : fonts.regular,
         fontSize: heading ? 24 : 17,
+        letterSpacing: heading ? -0.3 : 0,
       }}
     >
       {children}
@@ -56,7 +65,7 @@ export function Card({ children }: { children: ReactNode }) {
       style={{
         padding: 16,
         gap: 12,
-        borderRadius: 20,
+        borderRadius: tokens.radius.card,
         backgroundColor: p.surface,
       }}
     >
@@ -64,22 +73,42 @@ export function Card({ children }: { children: ReactNode }) {
     </View>
   );
 }
-type Action = { label: string; onPress: () => void; disabled?: boolean };
+type Action = {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  testID?: string;
+};
 export function Button({
   label,
   onPress,
   disabled,
   loading,
+  testID,
   variant = "primary",
 }: Action & {
   loading?: boolean;
-  variant?: "primary" | "secondary" | "ghost" | "destructive";
+  variant?: "primary" | "secondary" | "ghost" | "destructive" | "inverse";
 }) {
   const p = usePalette();
-  const filled = variant === "primary" || variant === "destructive";
-  const ink = filled ? "#fff" : p.accent;
+  const background = {
+    primary: p.accent,
+    destructive: "#A02939",
+    secondary: p.surface,
+    ghost: "transparent",
+    inverse: "#FFFFFF",
+  }[variant];
+  const ink =
+    variant === "primary"
+      ? p.onAccent
+      : variant === "destructive"
+        ? "#FFFFFF"
+        : variant === "inverse"
+          ? "#005F60"
+          : p.accent;
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{
@@ -88,27 +117,23 @@ export function Button({
       }}
       disabled={disabled || loading}
       onPress={onPress}
+      android_ripple={{ color: "#FFFFFF33", borderless: false }}
       style={({ pressed }) => ({
-        minHeight: 48,
-        padding: 12,
-        borderRadius: 12,
+        minHeight: tokens.control.height,
+        paddingHorizontal: 20,
+        borderRadius: tokens.radius.control,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor:
-          variant === "primary"
-            ? "#086c65"
-            : variant === "destructive"
-              ? "#a02939"
-              : variant === "secondary"
-                ? p.selected
-                : "transparent",
-        opacity: disabled || pressed ? 0.65 : 1,
+        overflow: "hidden",
+        backgroundColor: background,
+        opacity: disabled ? 0.45 : 1,
+        transform: [{ scale: pressed ? 0.98 : 1 }],
       })}
     >
       {loading ? (
         <ActivityIndicator color={ink} />
       ) : (
-        <Text style={{ color: ink, fontFamily: "Figtree", fontSize: 17 }}>
+        <Text style={{ color: ink, fontFamily: fonts.semibold, fontSize: 17 }}>
           {label}
         </Text>
       )}
@@ -130,10 +155,12 @@ export function TextField({
           color: p.text,
           borderColor: p.border,
           borderWidth: 1,
-          minHeight: 48,
-          borderRadius: 12,
-          padding: 12,
+          minHeight: tokens.control.height,
+          borderRadius: tokens.radius.control,
+          paddingHorizontal: 16,
           fontSize: 18,
+          fontFamily: fonts.regular,
+          backgroundColor: p.background,
         }}
       />
     </View>
@@ -166,11 +193,11 @@ export function Chip({
       accessibilityState={{ selected }}
       onPress={onPress}
       style={{
-        padding: 12,
-        minHeight: 48,
+        paddingHorizontal: 16,
+        minHeight: tokens.control.compact,
         justifyContent: "center",
-        borderRadius: 12,
-        borderWidth: 1,
+        borderRadius: tokens.radius.control,
+        borderWidth: selected ? 2 : 1,
         borderColor: selected ? p.accent : p.border,
         backgroundColor: selected ? p.selected : p.surface,
       }}
@@ -273,7 +300,7 @@ export function Modal({
                     height: 4,
                     width: 48,
                     borderRadius: 2,
-                    backgroundColor: "#82918f",
+                    backgroundColor: "#758C8E",
                   }}
                 />
               </View>
@@ -461,7 +488,8 @@ export function Header({
     <Text
       accessibilityRole="header"
       style={{
-        fontFamily: "Bricolage",
+        fontFamily: fonts.bold,
+        letterSpacing: -0.5,
         fontSize: compact ? 22 : 32,
         color: p.text,
       }}

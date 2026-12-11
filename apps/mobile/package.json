@@ -11,8 +11,7 @@
   "dependencies": {
     "@baywash/shared": "workspace:*",
     "@baywash/ui": "workspace:*",
-    "@expo-google-fonts/bricolage-grotesque": "0.4.2",
-    "@expo-google-fonts/figtree": "0.4.1",
+    "@expo-google-fonts/outfit": "0.4.3",
     "@expo/ui": "58.1.1",
     "@sentry/react-native": "8.28.1",
     "@supabase/supabase-js": "2.120.0",

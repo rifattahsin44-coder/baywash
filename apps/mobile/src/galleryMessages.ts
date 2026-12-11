@@ -1,6 +1,6 @@
 export const galleryEn = {
   gallery: "Component gallery",
-  back: "Back to preferences",
+  back: "Back to settings",
   controls: "Controls",
   feedback: "Feedback",
   details: "Wash details",
@@ -26,7 +26,7 @@ export const galleryEn = {
 };
 export const galleryAr: Record<keyof typeof galleryEn, string> = {
   gallery: "معرض المكونات",
-  back: "العودة إلى التفضيلات",
+  back: "العودة إلى الإعدادات",
   controls: "عناصر التحكم",
   feedback: "الحالات",
   details: "تفاصيل الغسيل",

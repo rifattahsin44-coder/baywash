@@ -125,9 +125,7 @@ export function Booking({
         onPress={close}
         style={{ padding: 16 }}
       >
-        <Text style={{ color: c.accent }}>
-          {ar ? "العودة إلى التفضيلات" : "Back to preferences"}
-        </Text>
+        <Text style={{ color: c.accent }}>{ar ? "رجوع" : "Back"}</Text>
       </Pressable>
       {!backend ? (
         <Text style={{ padding: 20, color: c.text }}>
@@ -424,7 +422,7 @@ function Flow({
     >
       <Text
         accessibilityRole="header"
-        style={{ fontSize: 30, color: c.text, fontFamily: "Bricolage" }}
+        style={{ fontSize: 30, color: c.text, fontFamily: "OutfitBold" }}
       >
         {title}
       </Text>

@@ -7,7 +7,7 @@ test.each([
 ])("recovers %p on %p", (raw, device, expected) => {
   expect(readPreferences(raw, device)).toEqual({
     language: expected,
-    theme: "system",
+    theme: "light",
   });
 });
 test.each([
@@ -25,7 +25,7 @@ test.each(["{}", '{"language":"xx","theme":"blue"}'])(
   (raw) =>
     expect(readPreferences(raw, "ar")).toEqual({
       language: "ar",
-      theme: "system",
+      theme: "light",
     }),
 );
 test.each([

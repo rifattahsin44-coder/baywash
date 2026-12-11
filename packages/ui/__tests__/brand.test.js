@@ -19,6 +19,24 @@ test.each(Object.entries(palettes))("%s readable foregrounds", (name, p) => {
       expect((pair[0] + 0.05) / (pair[1] + 0.05)).toBeGreaterThanOrEqual(4.5);
     }
 });
+const ratio = (a, b) => {
+  const pair = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (pair[0] + 0.05) / (pair[1] + 0.05);
+};
+test.each(Object.entries(palettes))("%s buttons and controls", (name, p) => {
+  expect(ratio(p.onAccent, p.accent)).toBeGreaterThanOrEqual(4.5);
+  for (const background of [p.background, p.surface])
+    expect(ratio(p.border, background)).toBeGreaterThanOrEqual(3);
+});
+test("official palette is locked", () => {
+  expect(require("../src/palette").brandColors).toEqual({
+    white: "#FFFFFF",
+    softWhite: "#F5F8F8",
+    petrol: "#005F60",
+    tidal: "#3FA7A4",
+    ink: "#18383D",
+  });
+});
 test.each([
   "icon.png",
   "adaptive-icon.png",
