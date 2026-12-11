@@ -53,11 +53,21 @@ export function createBackend(storage: SupportedStorage) {
           .parse(token),
         type: "sms",
       }),
-    signUpEmail: (email: string, password: string) =>
-      client.auth.signUp({
+    async signUpEmail(email: string, password: string, fullName: string) {
+      const result = await client.auth.signUp({
         email: z.email().parse(email),
         password: z.string().min(8).parse(password),
-      }),
+        options: { data: { full_name: fullName } },
+      });
+      // The profile row exists as soon as the user does; name it while we can.
+      const session = result.data.session;
+      if (session && fullName)
+        await client
+          .from("profiles")
+          .update({ display_name: fullName })
+          .eq("id", session.user.id);
+      return result;
+    },
     signInEmail: (email: string, password: string) =>
       client.auth.signInWithPassword({
         email: z.email().parse(email),

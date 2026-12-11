@@ -54,20 +54,28 @@ function Check() {
 
 export function Landing({
   prefs,
-  browse,
-  signIn,
+  session,
+  getStarted,
+  logIn,
+  explore,
+  bookWash,
+  myBookings,
   openSettings,
 }: {
   prefs: PreferencesApi;
-  browse: () => void;
-  signIn: () => void;
+  session: { ready: boolean; user: string | null; name: string };
+  getStarted: () => void;
+  logIn: () => void;
+  explore: () => void;
+  bookWash: () => void;
+  myBookings: () => void;
   openSettings: () => void;
 }) {
   const { t, rtl } = prefs;
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
-  const heroHeight = Math.round(height * 0.6);
+  const heroHeight = Math.round(height * 0.55);
 
   // A slow settle of the photo gives the screen depth without blocking input.
   const zoom = useSharedValue(reduceMotion ? 1 : 1.08);
@@ -164,7 +172,7 @@ export function Landing({
             <Pressable
               testID="open-settings"
               accessibilityRole="button"
-              accessibilityLabel={t("settings")}
+              accessibilityLabel={t("account")}
               onPress={openSettings}
               style={({ pressed }) => ({
                 width: 44,
@@ -172,36 +180,34 @@ export function Landing({
                 borderRadius: 22,
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 4,
+                gap: 2,
                 backgroundColor: pressed ? "#FFFFFF40" : "#FFFFFF26",
                 borderWidth: 1,
                 borderColor: "#FFFFFF55",
               })}
             >
-              {[6, 12, 4].map((offset, i) => (
-                <View
-                  key={i}
-                  accessible={false}
-                  style={{
-                    width: 18,
-                    height: 2,
-                    borderRadius: 1,
-                    backgroundColor: brandColors.white,
-                  }}
-                >
-                  <View
-                    style={{
-                      position: "absolute",
-                      start: offset - 3,
-                      top: -2,
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: brandColors.white,
-                    }}
-                  />
-                </View>
-              ))}
+              <View
+                accessible={false}
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 5,
+                  borderWidth: 2,
+                  borderColor: brandColors.white,
+                }}
+              />
+              <View
+                accessible={false}
+                style={{
+                  width: 18,
+                  height: 8,
+                  borderTopLeftRadius: 9,
+                  borderTopRightRadius: 9,
+                  borderWidth: 2,
+                  borderBottomWidth: 0,
+                  borderColor: brandColors.white,
+                }}
+              />
             </Pressable>
           </View>
         </View>
@@ -237,7 +243,9 @@ export function Landing({
               lineHeight: 24,
             }}
           >
-            {t("heroBody")}
+            {session.user && session.name
+              ? t("welcomeBack", { name: session.name.split(" ")[0] })
+              : t("heroBody")}
           </Animated.Text>
         </View>
       </View>
@@ -253,10 +261,10 @@ export function Landing({
           paddingHorizontal: 24,
           paddingTop: 28,
           paddingBottom: insets.bottom + 20,
-          gap: 20,
+          gap: 16,
         }}
       >
-        <View style={{ gap: 12 }}>
+        <View style={{ gap: 10 }}>
           {perks.map((perk) => (
             <View
               key={perk}
@@ -276,46 +284,61 @@ export function Landing({
             </View>
           ))}
         </View>
-        <View style={{ flex: 1 }} />
+        <View style={{ flex: 1, minHeight: 8 }} />
         <Theme.Provider value="light">
-          <Button testID="browse-washes" label={t("browse")} onPress={browse} />
+          <View style={{ gap: 12 }}>
+            {session.user ? (
+              <>
+                <Button
+                  testID="book-wash"
+                  label={t("bookWash")}
+                  onPress={bookWash}
+                />
+                <Button
+                  testID="my-bookings"
+                  variant="secondary"
+                  label={t("myBookings")}
+                  onPress={myBookings}
+                />
+              </>
+            ) : (
+              <>
+                <Button
+                  testID="get-started"
+                  label={t("getStarted")}
+                  onPress={getStarted}
+                />
+                <Button
+                  testID="landing-log-in"
+                  variant="secondary"
+                  label={t("logIn")}
+                  onPress={logIn}
+                />
+              </>
+            )}
+          </View>
         </Theme.Provider>
-        <View
+        <Pressable
+          testID="browse-washes"
+          accessibilityRole="button"
+          onPress={explore}
+          hitSlop={6}
           style={{
-            flexDirection: "row",
-            justifyContent: "center",
+            minHeight: 44,
             alignItems: "center",
-            gap: 6,
+            justifyContent: "center",
           }}
         >
           <Text
             style={{
-              color: "#4A6266",
-              fontFamily: fonts.regular,
+              color: brandColors.petrol,
+              fontFamily: fonts.semibold,
               fontSize: 15,
             }}
           >
-            {t("haveAccount")}
+            {t("explore")}
           </Text>
-          <Pressable
-            testID="landing-sign-in"
-            accessibilityRole="button"
-            onPress={signIn}
-            hitSlop={10}
-            style={{ minHeight: 44, justifyContent: "center" }}
-          >
-            <Text
-              style={{
-                color: brandColors.petrol,
-                fontFamily: fonts.semibold,
-                fontSize: 15,
-                textDecorationLine: "underline",
-              }}
-            >
-              {t("signIn")}
-            </Text>
-          </Pressable>
-        </View>
+        </Pressable>
       </Animated.View>
     </View>
   );

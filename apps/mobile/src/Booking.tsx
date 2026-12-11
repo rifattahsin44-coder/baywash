@@ -15,9 +15,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import Storage from "expo-sqlite/kv-store";
 import { Button, Theme, fonts, palettes, tokens } from "@baywash/ui";
-import { createBackend, googleWebClientId } from "./backend/auth";
+import { getBackend, type Backend } from "./backend";
 
-type Backend = ReturnType<typeof createBackend>;
 type Vehicle = {
   id: string;
   make: string;
@@ -62,8 +61,7 @@ type Step =
   | "time"
   | "review"
   | "confirmed"
-  | "history"
-  | "auth";
+  | "history";
 const dubaiDay = (offset: number) =>
   new Date(Date.now() + 4 * 3600000 + offset * 86400000)
     .toISOString()
@@ -89,7 +87,6 @@ const result = <T,>(value: {
   if (value.data === null) throw new Error("Missing response");
   return value.data;
 };
-let instance: Backend | undefined;
 const resumeKey = "booking.resume";
 // Screens with an action in flight; a second tap is ignored until it settles.
 const running = new WeakSet<object>();
@@ -102,7 +99,6 @@ const previous: Record<Exclude<Step, "browse">, Step> = {
   review: "time",
   confirmed: "history",
   history: "browse",
-  auth: "browse",
 };
 function Tick({ color, ink }: { color: string; ink: string }) {
   return (
@@ -131,22 +127,22 @@ function Tick({ color, ink }: { color: string; ink: string }) {
     </View>
   );
 }
+/** Ask the booking flow to open on a given step after the next sign-in or visit. */
+export function resumeBookingAt(step: "browse" | "garage" | "history") {
+  Storage.setItemSync(resumeKey, step);
+}
 export function Booking({
   dark,
   ar,
   close,
+  openAuth,
 }: {
   dark: boolean;
   ar: boolean;
   close: () => void;
+  openAuth: () => void;
 }) {
-  const [backend] = useState(() => {
-    try {
-      return (instance ??= createBackend(Storage));
-    } catch {
-      return null;
-    }
-  });
+  const backend = getBackend();
   const [user, setUser] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -176,7 +172,10 @@ export function Booking({
         <ActivityIndicator color={c.accent} style={{ marginTop: 48 }} />
       ) : (
         <Theme.Provider value={dark ? "dark" : "light"}>
-          <Flow key={user ?? "guest"} {...{ backend, user, ar, dark, close }} />
+          <Flow
+            key={user ?? "guest"}
+            {...{ backend, user, ar, dark, close, openAuth }}
+          />
         </Theme.Provider>
       )}
     </SafeAreaView>
@@ -189,12 +188,14 @@ function Flow({
   ar,
   dark,
   close,
+  openAuth,
 }: {
   backend: Backend;
   user: string | null;
   ar: boolean;
   dark: boolean;
   close: () => void;
+  openAuth: () => void;
 }) {
   const db = backend.client,
     c = palettes[dark ? "dark" : "light"];
@@ -269,10 +270,13 @@ function Flow({
         ...blank(),
         ...JSON.parse(user ? (Storage.getItemSync(key) ?? "{}") : "{}"),
       };
-      // Someone who signed in from "Sign in to book" continues to their garage.
-      if (user && Storage.getItemSync(resumeKey) === "garage") {
+      // The screen that opened booking can ask for a starting step.
+      const resume = Storage.getItemSync(resumeKey);
+      if (resume) {
         Storage.removeItemSync(resumeKey);
-        if (draft.step === "browse") draft.step = "garage";
+        if (resume === "browse") draft.step = "browse";
+        else if (user && (resume === "history" || draft.step === "browse"))
+          draft.step = resume as Step;
       }
       return draft;
     } catch {
@@ -302,9 +306,7 @@ function Flow({
   const [slots, setSlots] = useState<Slot[]>([]),
     [quote, setQuote] = useState<Quote | null>(null),
     [history, setHistory] = useState<Receipt[]>([]);
-  const [refresh, reload] = useState(0),
-    [authMode, setAuthMode] = useState<"login" | "signup">("signup"),
-    [codeSent, setCodeSent] = useState(false);
+  const [refresh, reload] = useState(0);
   const vehicle = vehicles.find((v) => v.id === d.vehicle),
     address = addresses.find((a) => a.id === d.address),
     service = services.find((s) => s.id === d.service);
@@ -616,7 +618,6 @@ function Flow({
     review: t("Review booking", "مراجعة الحجز"),
     confirmed: t("Booking confirmed", "تم تأكيد الحجز"),
     history: t("Your bookings", "حجوزاتك"),
-    auth: t("Sign in", "تسجيل الدخول"),
   }[d.step];
   const pricesFor = (id: string) =>
     prices.filter(
@@ -766,28 +767,6 @@ function Flow({
       );
     });
   }
-  const localPhone = () => {
-    const digits = val("phone")
-      .replace(/[^0-9]/g, "")
-      .replace(/^0/, "");
-    if (!/^5[0-9]{8}$/.test(digits))
-      throw Error(
-        t(
-          "Enter a UAE mobile number, for example 50 123 4567.",
-          "أدخل رقم جوال إماراتي، مثل 50 123 4567.",
-        ),
-      );
-    return "+971" + digits;
-  };
-  const friendly = (e: { message: string }) =>
-    /sms|provider|phone/i.test(e.message)
-      ? Error(
-          t(
-            "Phone sign-in isn't switched on yet. Please use email for now.",
-            "تسجيل الدخول بالهاتف غير مفعّل بعد. يرجى استخدام البريد الإلكتروني حالياً.",
-          ),
-        )
-      : Error(e.message);
   async function confirm() {
     if (!vehicle || !address || !quote || !user || !d.request)
       throw Error(t("Review your selections again", "راجع اختياراتك"));
@@ -822,7 +801,10 @@ function Flow({
         ? action(t("Book a wash", "احجز غسيلاً"), () => go("garage"), "book")
         : action(
             t("Sign in to book", "سجّل الدخول للحجز"),
-            () => go("auth"),
+            () => {
+              resumeBookingAt("garage");
+              openAuth();
+            },
             "start-sign-in",
           )
       : null;
@@ -965,218 +947,6 @@ function Flow({
                   "ghost",
                 )}
               </View>
-            )}
-          </>
-        )}
-        {d.step === "auth" && !user && (
-          <>
-            <View
-              accessibilityRole="tablist"
-              style={{
-                flexDirection: "row",
-                backgroundColor: c.surface,
-                borderRadius: tokens.radius.control,
-                padding: 4,
-              }}
-            >
-              {(["login", "signup"] as const).map((mode) => {
-                const selected = authMode === mode;
-                return (
-                  <Pressable
-                    key={mode}
-                    testID={"auth-" + mode}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected }}
-                    onPress={() => {
-                      setAuthMode(mode);
-                      setMsg("");
-                    }}
-                    style={{
-                      flex: 1,
-                      minHeight: 44,
-                      borderRadius: 12,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: selected ? c.background : "transparent",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: selected ? c.text : c.secondary,
-                        fontSize: 15,
-                        fontFamily: selected ? fonts.semibold : fonts.medium,
-                      }}
-                    >
-                      {mode === "login"
-                        ? t("Log in", "تسجيل الدخول")
-                        : t("Sign up", "إنشاء حساب")}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            {note(
-              authMode === "login"
-                ? t(
-                    "Welcome back. Pick your Google account or use your email.",
-                    "أهلاً بعودتك. اختر حساب Google أو استخدم بريدك.",
-                  )
-                : t(
-                    "Create your account in seconds. With Google there's nothing to type.",
-                    "أنشئ حسابك في ثوانٍ. مع Google لا حاجة للكتابة.",
-                  ),
-            )}
-            <Pressable
-              testID="google-auth"
-              accessibilityRole="button"
-              accessibilityLabel={t(
-                "Continue with Google",
-                "المتابعة مع Google",
-              )}
-              onPress={() =>
-                void run(async () => {
-                  if (!googleWebClientId)
-                    throw Error(
-                      t(
-                        "Google sign-in is being connected. Use email for now.",
-                        "يجري ربط تسجيل الدخول عبر Google. استخدم البريد حالياً.",
-                      ),
-                    );
-                  Storage.setItemSync(resumeKey, "garage");
-                  const outcome = await backend.continueWithGoogle();
-                  if (outcome.cancelled) Storage.removeItemSync(resumeKey);
-                })
-              }
-              style={({ pressed }) => ({
-                minHeight: 56,
-                borderRadius: tokens.radius.control,
-                borderWidth: 1.5,
-                borderColor: c.text,
-                backgroundColor: pressed ? c.surface : c.background,
-                alignItems: "center",
-                justifyContent: "center",
-              })}
-            >
-              <Text
-                style={{
-                  color: c.text,
-                  fontSize: 17,
-                  fontFamily: fonts.semibold,
-                }}
-              >
-                {t("Continue with Google", "المتابعة مع Google")}
-              </Text>
-            </Pressable>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
-            >
-              <View
-                style={{ flex: 1, height: 1, backgroundColor: c.hairline }}
-              />
-              <Text
-                style={{
-                  color: c.secondary,
-                  fontSize: 13,
-                  fontFamily: fonts.medium,
-                }}
-              >
-                {t("or with email", "أو بالبريد الإلكتروني")}
-              </Text>
-              <View
-                style={{ flex: 1, height: 1, backgroundColor: c.hairline }}
-              />
-            </View>
-            {field("email", t("Email", "البريد الإلكتروني"), false, {
-              keyboard: "email-address",
-              autoComplete: "email",
-              placeholder: "name@example.com",
-            })}
-            {field("password", t("Password", "كلمة المرور"), true, {
-              autoComplete: "password",
-              placeholder: t("At least 8 characters", "8 أحرف على الأقل"),
-            })}
-            {authMode === "login"
-              ? action(
-                  t("Log in", "تسجيل الدخول"),
-                  async () => {
-                    Storage.setItemSync(resumeKey, "garage");
-                    const r = await backend.signInEmail(
-                      val("email"),
-                      fields.password ?? "",
-                    );
-                    if (r.error) throw r.error;
-                  },
-                  "sign-in",
-                )
-              : action(
-                  t("Create account", "إنشاء الحساب"),
-                  async () => {
-                    Storage.setItemSync(resumeKey, "garage");
-                    const data = result(
-                      await backend.signUpEmail(
-                        val("email"),
-                        fields.password ?? "",
-                      ),
-                    );
-                    if (!data.session)
-                      setMsg(
-                        t(
-                          "Check your email to confirm your account.",
-                          "راجع بريدك لتأكيد الحساب.",
-                        ),
-                      );
-                  },
-                  "create-account",
-                )}
-            {action(
-              authMode === "login"
-                ? t("New to BayWash? Sign up", "جديد على BayWash؟ أنشئ حساباً")
-                : t("Already have an account? Log in", "لديك حساب؟ سجّل الدخول"),
-              () => {
-                setAuthMode(authMode === "login" ? "signup" : "login");
-                setMsg("");
-              },
-              "switch-auth",
-              "ghost",
-            )}
-            {process.env.EXPO_PUBLIC_PHONE_AUTH === "1" && (
-              <>
-                {section(t("Or use your mobile", "أو استخدم جوالك"))}
-                {field("phone", t("Mobile number", "رقم الجوال"), false, {
-                  keyboard: "phone-pad",
-                  prefix: "+971",
-                  autoComplete: "tel-national",
-                  placeholder: "50 123 4567",
-                })}
-                {codeSent &&
-                  field("otp", t("6-digit code", "الرمز من 6 أرقام"), false, {
-                    keyboard: "number-pad",
-                    autoComplete: "one-time-code",
-                  })}
-                {codeSent
-                  ? action(
-                      t("Verify and continue", "تحقق وتابع"),
-                      async () => {
-                        Storage.setItemSync(resumeKey, "garage");
-                        const r = await backend.verifyPhoneCode(
-                          localPhone(),
-                          val("otp"),
-                        );
-                        if (r.error) throw friendly(r.error);
-                      },
-                      "verify-code",
-                    )
-                  : action(
-                      t("Send code", "إرسال الرمز"),
-                      async () => {
-                        const r = await backend.requestPhoneCode(localPhone());
-                        if (r.error) throw friendly(r.error);
-                        setCodeSent(true);
-                      },
-                      "send-code",
-                      "secondary",
-                    )}
-              </>
             )}
           </>
         )}

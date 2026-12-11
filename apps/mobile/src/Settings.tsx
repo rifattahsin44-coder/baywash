@@ -6,10 +6,14 @@ import type { PreferencesApi } from "./usePreferences";
 
 export function Settings({
   prefs,
+  session,
+  signOut,
   close,
   openGallery,
 }: {
   prefs: PreferencesApi;
+  session: { user: string | null; name: string };
+  signOut: () => void;
   close: () => void;
   openGallery: () => void;
 }) {
@@ -67,6 +71,49 @@ export function Settings({
         >
           {t("title")}
         </Text>
+        {session.user && (
+          <View style={{ gap: 10 }}>
+            <Text
+              accessibilityRole="header"
+              style={{
+                fontSize: 15,
+                fontFamily: fonts.semibold,
+                color: color.secondary,
+                letterSpacing: 0.4,
+              }}
+            >
+              {t("accountSection")}
+            </Text>
+            <View
+              style={{
+                backgroundColor: color.surface,
+                borderRadius: tokens.radius.card,
+                padding: 16,
+                gap: 12,
+              }}
+            >
+              {!!session.name && (
+                <Text
+                  style={{
+                    color: color.text,
+                    fontSize: 17,
+                    fontFamily: fonts.semibold,
+                  }}
+                >
+                  {t("signedInAs", { name: session.name })}
+                </Text>
+              )}
+              <Theme.Provider value={dark ? "dark" : "light"}>
+                <Button
+                  testID="sign-out"
+                  variant="secondary"
+                  label={t("signOut")}
+                  onPress={signOut}
+                />
+              </Theme.Provider>
+            </View>
+          </View>
+        )}
         {(["language", "theme"] as const).map((group) => (
           <View key={group} style={{ gap: 10 }}>
             <Text

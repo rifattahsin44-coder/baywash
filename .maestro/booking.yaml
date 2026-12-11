@@ -13,7 +13,7 @@ appId: ae.baywash.mobile
 - tapOn:
     id: "start-sign-in"
 - tapOn:
-    id: "auth-login"
+    id: "switch-auth"
 - scrollUntilVisible:
     element:
       id: "email"

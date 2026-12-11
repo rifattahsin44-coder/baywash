@@ -35,15 +35,32 @@ if errorlevel 1 (
 
 echo === emulator >> "%LOG%"
 adb start-server >> "%LOG%" 2>&1
-adb get-state 1>nul 2>nul
-if errorlevel 1 start "BayWash emulator" emulator -avd %AVD%
-adb wait-for-device >> "%LOG%" 2>&1
+adb devices >> "%LOG%" 2>&1
+adb devices | findstr /r /c:"emulator-[0-9]*.device" >nul
+if errorlevel 1 (
+  echo Starting emulator %AVD% >> "%LOG%"
+  echo Starting the Android emulator...
+  start "BayWash emulator" emulator -avd %AVD%
+)
+set /a TRIES=0
 :boot
+set /a TRIES+=1
+if %TRIES% GTR 100 (
+  echo EMULATOR_TIMEOUT: the emulator did not finish starting in 5 minutes >> "%LOG%"
+  adb devices >> "%LOG%" 2>&1
+  goto :failed
+)
+if %TRIES%==40 (
+  echo Restarting adb >> "%LOG%"
+  adb kill-server >> "%LOG%" 2>&1
+  adb start-server >> "%LOG%" 2>&1
+)
 adb shell getprop sys.boot_completed 2>nul | findstr /b "1" >nul
 if errorlevel 1 (
   timeout /t 3 /nobreak > nul
   goto :boot
 )
+adb devices >> "%LOG%" 2>&1
 echo EMULATOR_READY >> "%LOG%"
 
 echo === native project >> "%LOG%"
@@ -64,13 +81,13 @@ echo BUILD_AND_INSTALL_OK %TIME% >> "%LOG%"
 echo === open >> "%LOG%"
 adb reverse tcp:%PORT% tcp:%PORT% >> "%LOG%" 2>&1
 adb shell am force-stop ae.baywash.mobile >> "%LOG%" 2>&1
-adb shell am start -a android.intent.action.VIEW -d "baywash://expo-development-client/?url=http%%3A%%2F%%2Flocalhost%%3A%PORT%" ae.baywash.mobile >> "%LOG%" 2>&1
+adb shell am start -a android.intent.action.VIEW -d "'exp+baywash://?__expo_url=http%%3A%%2F%%2Flocalhost%%3A%PORT%&__expo_disable_fab=1&__expo_disable_onboarding=1'" ae.baywash.mobile >> "%LOG%" 2>&1
 timeout /t 40 /nobreak > nul
 adb exec-out screencap -p > "%SHOTS%\latest.png"
 adb shell input keyevent KEYCODE_HOME
 timeout /t 2 /nobreak > nul
 adb exec-out screencap -p > "%SHOTS%\home-screen.png"
-adb shell am start -a android.intent.action.VIEW -d "baywash://expo-development-client/?url=http%%3A%%2F%%2Flocalhost%%3A%PORT%" ae.baywash.mobile >> "%LOG%" 2>&1
+adb shell am start -a android.intent.action.VIEW -d "'exp+baywash://?__expo_url=http%%3A%%2F%%2Flocalhost%%3A%PORT%&__expo_disable_fab=1&__expo_disable_onboarding=1'" ae.baywash.mobile >> "%LOG%" 2>&1
 adb logcat -d -t 800 2>nul | findstr /i "ReactNativeJS FATAL" >> "%LOG%"
 echo ANDROID_DEV_DONE %TIME% >> "%LOG%"
 echo Done. BayWash is open on the emulator.
