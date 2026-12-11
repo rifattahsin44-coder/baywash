@@ -3,6 +3,7 @@ import Animated, { ReduceMotion, ZoomIn } from "react-native-reanimated";
 import MapView, { Marker } from "react-native-maps";
 import {
   Platform,
+  KeyboardAvoidingView,
   ScrollView,
   Text,
   TextInput,
@@ -61,7 +62,8 @@ type Step =
   | "time"
   | "review"
   | "confirmed"
-  | "history";
+  | "history"
+  | "auth";
 const dubaiDay = (offset: number) =>
   new Date(Date.now() + 4 * 3600000 + offset * 86400000)
     .toISOString()
@@ -88,6 +90,7 @@ const result = <T,>(value: {
   return value.data;
 };
 let instance: Backend | undefined;
+const resumeKey = "booking.resume";
 const journey = ["garage", "services", "location", "time", "review"] as const;
 const previous: Record<Exclude<Step, "browse">, Step> = {
   garage: "browse",
@@ -97,6 +100,7 @@ const previous: Record<Exclude<Step, "browse">, Step> = {
   review: "time",
   confirmed: "history",
   history: "browse",
+  auth: "browse",
 };
 function Tick({ color, ink }: { color: string; ink: string }) {
   return (
@@ -259,10 +263,16 @@ function Flow({
   const key = "booking.v1." + user;
   const [d, setDraft] = useState<Draft>(() => {
     try {
-      return {
+      const draft: Draft = {
         ...blank(),
         ...JSON.parse(user ? (Storage.getItemSync(key) ?? "{}") : "{}"),
       };
+      // Someone who signed in from "Sign in to book" continues to their garage.
+      if (user && Storage.getItemSync(resumeKey) === "garage") {
+        Storage.removeItemSync(resumeKey);
+        if (draft.step === "browse") draft.step = "garage";
+      }
+      return draft;
     } catch {
       return blank();
     }
@@ -383,6 +393,52 @@ function Flow({
     }
     setDraft(next);
   }
+  // Turns validation and auth errors into one short, human sentence.
+  function explain(e: unknown) {
+    const issues =
+      e && typeof e === "object" && "issues" in e && Array.isArray(e.issues)
+        ? (e.issues as { code?: string; format?: string; minimum?: number }[])
+        : null;
+    if (issues?.length) {
+      const issue = issues[0]!;
+      if (issue.format === "email")
+        return t(
+          "Enter a full email address, like name@example.com.",
+          "أدخل بريداً إلكترونياً كاملاً، مثل name@example.com.",
+        );
+      if (issue.code === "too_small")
+        return t(
+          "Use a password with at least 8 characters.",
+          "استخدم كلمة مرور من 8 أحرف على الأقل.",
+        );
+      return t(
+        "Please check what you entered and try again.",
+        "يرجى مراجعة ما أدخلته والمحاولة مجدداً.",
+      );
+    }
+    const text = e instanceof Error ? e.message : String(e);
+    if (/invalid login credentials/i.test(text))
+      return t(
+        "That email and password don't match. Try again or create an account.",
+        "البريد وكلمة المرور غير متطابقين. حاول مجدداً أو أنشئ حساباً.",
+      );
+    if (/email not confirmed/i.test(text))
+      return t(
+        "Confirm your email first: open the link we sent you, then sign in.",
+        "أكّد بريدك أولاً: افتح الرابط المرسل إليك ثم سجّل الدخول.",
+      );
+    if (/already registered|already exists/i.test(text))
+      return t(
+        "This email already has an account. Sign in instead.",
+        "لهذا البريد حساب بالفعل. سجّل الدخول بدلاً من ذلك.",
+      );
+    if (/network|fetch|timeout|aborted/i.test(text))
+      return t(
+        "We couldn't reach BayWash. Check your connection and try again.",
+        "تعذّر الاتصال بـ BayWash. تحقق من الاتصال وحاول مجدداً.",
+      );
+    return text;
+  }
   async function run(fn: () => void | Promise<void>) {
     if (lock.current) return;
     lock.current = true;
@@ -391,7 +447,7 @@ function Flow({
     try {
       await fn();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
+      setMsg(explain(e));
     } finally {
       setBusy(false);
       lock.current = false;
@@ -559,6 +615,7 @@ function Flow({
     review: t("Review booking", "مراجعة الحجز"),
     confirmed: t("Booking confirmed", "تم تأكيد الحجز"),
     history: t("Your bookings", "حجوزاتك"),
+    auth: t("Sign in", "تسجيل الدخول"),
   }[d.step];
   const pricesFor = (id: string) =>
     prices.filter(
@@ -758,460 +815,270 @@ function Flow({
     reload((n) => n + 1);
   }
   const position = (journey as readonly string[]).indexOf(d.step);
+  const footer =
+    d.step === "browse"
+      ? user
+        ? action(t("Book a wash", "احجز غسيلاً"), () => go("garage"), "book")
+        : action(
+            t("Sign in to book", "سجّل الدخول للحجز"),
+            () => go("auth"),
+            "start-sign-in",
+          )
+      : null;
   return (
-    <ScrollView
-      key={d.step}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{
-        paddingHorizontal: 24,
-        paddingTop: 4,
-        paddingBottom: 40,
-        gap: 14,
-      }}
-    >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          minHeight: 48,
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      <ScrollView
+        key={d.step}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          paddingHorizontal: 24,
+          paddingTop: 4,
+          paddingBottom: 40,
+          gap: 14,
         }}
       >
-        <Pressable
-          testID="booking-back"
-          accessibilityRole="button"
-          accessibilityLabel={t("Back", "رجوع")}
-          onPress={() =>
-            d.step === "browse"
-              ? close()
-              : go(previous[d.step as Exclude<Step, "browse">])
-          }
-          hitSlop={8}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: pressed ? c.selected : c.surface,
-          })}
-        >
-          <Text
-            accessible={false}
-            style={{ color: c.text, fontSize: 20, fontFamily: fonts.semibold }}
-          >
-            {ar ? "→" : "←"}
-          </Text>
-        </Pressable>
-        {position >= 0 && (
-          <View
-            accessible
-            accessibilityLabel={t(
-              "Step " + (position + 1) + " of " + journey.length,
-              "الخطوة " + (position + 1) + " من " + journey.length,
-            )}
-            style={{ flexDirection: "row", gap: 6 }}
-          >
-            {journey.map((step, i) => (
-              <View
-                key={step}
-                style={{
-                  width: i === position ? 22 : 8,
-                  height: 8,
-                  borderRadius: 4,
-                  backgroundColor: i <= position ? c.accent : c.hairline,
-                }}
-              />
-            ))}
-          </View>
-        )}
-      </View>
-      <Text
-        accessibilityRole="header"
-        style={{
-          fontSize: tokens.type.title,
-          lineHeight: tokens.type.title * 1.15,
-          color: c.text,
-          fontFamily: fonts.bold,
-          letterSpacing: ar ? 0 : -0.6,
-          marginBottom: 4,
-        }}
-      >
-        {title}
-      </Text>
-      {msg ? (
         <View
-          accessibilityRole="alert"
           style={{
-            borderRadius: tokens.radius.control,
-            backgroundColor: c.surface,
-            borderWidth: 1,
-            borderColor: c.hairline,
-            padding: 16,
-            gap: 10,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            minHeight: 48,
           }}
         >
-          <Text
-            style={{ color: c.text, fontSize: 15, fontFamily: fonts.regular }}
+          <Pressable
+            testID="booking-back"
+            accessibilityRole="button"
+            accessibilityLabel={t("Back", "رجوع")}
+            onPress={() =>
+              d.step === "browse"
+                ? close()
+                : go(previous[d.step as Exclude<Step, "browse">])
+            }
+            hitSlop={8}
+            style={({ pressed }) => ({
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: pressed ? c.selected : c.surface,
+            })}
           >
-            {msg}
-          </Text>
-          {action(
-            t("Try again", "إعادة المحاولة"),
-            () => reload((n) => n + 1),
-            undefined,
-            "secondary",
-          )}
-        </View>
-      ) : null}
-      {d.step === "browse" && (
-        <>
-          {note(
-            t(
-              "Prices include 5% VAT. You pay cash when the team arrives.",
-              "الأسعار تشمل ضريبة 5٪. تدفع نقداً عند وصول الفريق.",
-            ),
-          )}
-          {catalog(false)}
-          {user ? (
-            <View style={{ gap: 12, marginTop: 8 }}>
-              {action(
-                t("Book a wash", "احجز غسيلاً"),
-                () => go("garage"),
-                "book",
-              )}
-              {action(
-                t("My bookings", "حجوزاتي"),
-                () => go("history"),
-                "history",
-                "secondary",
-              )}
-              {action(
-                t("Sign out", "تسجيل الخروج"),
-                async () => {
-                  const r = await db.auth.signOut();
-                  if (r.error) throw r.error;
-                },
-                "sign-out",
-                "ghost",
-              )}
-            </View>
-          ) : (
-            <View
+            <Text
+              accessible={false}
               style={{
-                marginTop: 12,
-                borderRadius: tokens.radius.card,
-                borderWidth: 1,
-                borderColor: c.hairline,
-                padding: 20,
-                gap: 14,
+                color: c.text,
+                fontSize: 20,
+                fontFamily: fonts.semibold,
               }}
             >
-              <Text
-                accessibilityRole="header"
-                style={{ color: c.text, fontSize: 21, fontFamily: fonts.bold }}
-              >
-                {t("Sign in to book", "سجّل الدخول للحجز")}
-              </Text>
-              {!signed ? (
-                <>
-                  {note(
-                    t(
-                      "We'll text you a 6-digit code. No password needed.",
-                      "سنرسل لك رمزاً من 6 أرقام. لا حاجة لكلمة مرور.",
-                    ),
-                  )}
-                  {field("phone", t("Mobile number", "رقم الجوال"), false, {
-                    keyboard: "phone-pad",
-                    prefix: "+971",
-                    autoComplete: "tel-national",
-                    placeholder: "50 123 4567",
-                  })}
-                  {codeSent &&
-                    field("otp", t("6-digit code", "الرمز من 6 أرقام"), false, {
-                      keyboard: "number-pad",
-                      autoComplete: "one-time-code",
-                    })}
-                  {codeSent
-                    ? action(
-                        t("Verify and continue", "تحقق وتابع"),
-                        async () => {
-                          const r = await backend.verifyPhoneCode(
-                            localPhone(),
-                            val("otp"),
-                          );
-                          if (r.error) throw friendly(r.error);
-                        },
-                        "verify-code",
-                      )
-                    : action(
-                        t("Send code", "إرسال الرمز"),
-                        async () => {
-                          const r =
-                            await backend.requestPhoneCode(localPhone());
-                          if (r.error) throw friendly(r.error);
-                          setCodeSent(true);
-                        },
-                        "send-code",
-                      )}
-                  {action(
-                    t("Use email instead", "استخدم البريد الإلكتروني"),
-                    () => setSigned(true),
-                    "email-auth",
-                    "ghost",
-                  )}
-                </>
-              ) : (
-                <>
-                  {field("email", t("Email", "البريد الإلكتروني"), false, {
-                    keyboard: "email-address",
-                    autoComplete: "email",
-                  })}
-                  {field("password", t("Password", "كلمة المرور"), true, {
-                    autoComplete: "password",
-                  })}
-                  {action(
-                    t("Sign in", "تسجيل الدخول"),
-                    async () => {
-                      const r = await backend.signInEmail(
-                        val("email"),
-                        fields.password ?? "",
-                      );
-                      if (r.error) throw r.error;
-                    },
-                    "sign-in",
-                  )}
-                  {action(
-                    t("Create an account", "إنشاء حساب"),
-                    async () => {
-                      const data = result(
-                        await backend.signUpEmail(
-                          val("email"),
-                          fields.password ?? "",
-                        ),
-                      );
-                      if (!data.session)
-                        setMsg(
-                          t(
-                            "Check your email to confirm your account.",
-                            "راجع بريدك لتأكيد الحساب.",
-                          ),
-                        );
-                    },
-                    "create-account",
-                    "secondary",
-                  )}
-                  {action(
-                    t("Use phone instead", "استخدم الهاتف"),
-                    () => setSigned(false),
-                    "phone-auth",
-                    "ghost",
-                  )}
-                </>
+              {ar ? "→" : "←"}
+            </Text>
+          </Pressable>
+          {position >= 0 && (
+            <View
+              accessible
+              accessibilityLabel={t(
+                "Step " + (position + 1) + " of " + journey.length,
+                "الخطوة " + (position + 1) + " من " + journey.length,
               )}
+              style={{ flexDirection: "row", gap: 6 }}
+            >
+              {journey.map((step, i) => (
+                <View
+                  key={step}
+                  style={{
+                    width: i === position ? 22 : 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: i <= position ? c.accent : c.hairline,
+                  }}
+                />
+              ))}
             </View>
           )}
-        </>
-      )}
-      {d.step === "garage" && (
-        <>
-          {vehicles.length > 0 && section(t("Your vehicles", "سياراتك"))}
-          {vehicles.map((v) => (
-            <Pressable
-              key={v.id}
-              testID={"vehicle-" + v.id}
-              accessibilityRole="button"
-              accessibilityLabel={v.make + " " + v.model + ", " + v.plate}
-              disabled={busy}
-              onPress={() =>
-                save({
-                  vehicle: v.id,
-                  step: "services",
-                  service: "",
-                  extras: [],
-                  slot: "",
-                  request: "",
-                })
-              }
-              style={({ pressed }) => ({
-                minHeight: 72,
-                borderRadius: tokens.radius.card,
-                padding: 16,
-                backgroundColor: pressed ? c.selected : c.surface,
-                borderWidth: d.vehicle === v.id ? 2 : 1,
-                borderColor: d.vehicle === v.id ? c.accent : c.hairline,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-              })}
+        </View>
+        <Text
+          accessibilityRole="header"
+          style={{
+            fontSize: tokens.type.title,
+            lineHeight: tokens.type.title * 1.15,
+            color: c.text,
+            fontFamily: fonts.bold,
+            letterSpacing: ar ? 0 : -0.6,
+            marginBottom: 4,
+          }}
+        >
+          {title}
+        </Text>
+        {msg ? (
+          <View
+            accessibilityRole="alert"
+            style={{
+              borderRadius: tokens.radius.control,
+              backgroundColor: c.surface,
+              borderWidth: 1,
+              borderColor: c.hairline,
+              padding: 16,
+              gap: 10,
+            }}
+          >
+            <Text
+              style={{ color: c.text, fontSize: 15, fontFamily: fonts.regular }}
             >
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text
-                  style={{
-                    color: c.text,
-                    fontSize: 17,
-                    fontFamily: fonts.bold,
-                  }}
-                >
-                  {v.make + " " + v.model}
-                </Text>
-                <Text
-                  style={{
-                    color: c.secondary,
-                    fontSize: 14,
-                    fontFamily: fonts.regular,
-                  }}
-                >
-                  {sizeName(v.size)}
-                </Text>
-              </View>
-              <View
-                style={{
-                  borderWidth: 1.5,
-                  borderColor: c.text,
-                  borderRadius: 6,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                  backgroundColor: c.background,
-                }}
-              >
-                <Text
-                  style={{
-                    color: c.text,
-                    fontSize: 15,
-                    fontFamily: fonts.bold,
-                    letterSpacing: 1,
-                  }}
-                >
-                  {v.plate.toUpperCase()}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-          {vehicles.length > 0 && !adding ? (
-            action(
-              t("Add another vehicle", "أضف سيارة أخرى"),
-              () => setAdding(true),
-              "add-vehicle",
+              {msg}
+            </Text>
+            {action(
+              t("Try again", "إعادة المحاولة"),
+              () => reload((n) => n + 1),
+              undefined,
               "secondary",
-            )
-          ) : (
-            <>
-              {section(t("Add a vehicle", "أضف سيارة"))}
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                <View style={{ flex: 1 }}>
-                  {field("make", t("Make", "الشركة"), false, {
-                    placeholder: "Toyota",
-                  })}
-                </View>
-                <View style={{ flex: 1 }}>
-                  {field("model", t("Model", "الطراز"), false, {
-                    placeholder: "Corolla",
-                  })}
-                </View>
+            )}
+          </View>
+        ) : null}
+        {d.step === "browse" && (
+          <>
+            {note(
+              t(
+                "Prices include 5% VAT. You pay cash when the team arrives.",
+                "الأسعار تشمل ضريبة 5٪. تدفع نقداً عند وصول الفريق.",
+              ),
+            )}
+            {catalog(false)}
+            {user && (
+              <View style={{ gap: 12, marginTop: 8 }}>
+                {action(
+                  t("My bookings", "حجوزاتي"),
+                  () => go("history"),
+                  "history",
+                  "secondary",
+                )}
+                {action(
+                  t("Sign out", "تسجيل الخروج"),
+                  async () => {
+                    const r = await db.auth.signOut();
+                    if (r.error) throw r.error;
+                  },
+                  "sign-out",
+                  "ghost",
+                )}
               </View>
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                <View style={{ flex: 1 }}>
-                  {field("plate", t("Plate", "اللوحة"), false, {
-                    placeholder: "A 12345",
-                  })}
-                </View>
-                <View style={{ flex: 1 }}>
-                  {field("colour", t("Colour", "اللون"), false, {
-                    placeholder: t("White", "أبيض"),
-                  })}
-                </View>
-              </View>
-              {section(t("Vehicle size", "فئة السيارة"))}
-              {note(
-                suggested && !fields.size
-                  ? t(
-                      "We picked " +
-                        sizeName(suggested) +
-                        " from your model. Change it if it's wrong.",
-                      "اخترنا " +
-                        sizeName(suggested) +
-                        " حسب الطراز. غيّرها إن لم تكن صحيحة.",
-                    )
-                  : t(
-                      "The price depends on the size of the vehicle.",
-                      "يعتمد السعر على فئة السيارة.",
-                    ),
-              )}
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-                {sizes.map((size) => {
-                  const selected = (fields.size ?? suggested) === size;
-                  return (
-                    <Pressable
-                      key={size}
-                      testID={"size-" + size}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: selected }}
-                      onPress={() => setFields((f) => ({ ...f, size }))}
-                      style={{
-                        width: "47%",
-                        flexGrow: 1,
-                        minHeight: 84,
-                        borderRadius: tokens.radius.control,
-                        padding: 14,
-                        gap: 4,
-                        borderWidth: selected ? 2 : 1,
-                        borderColor: selected ? c.accent : c.hairline,
-                        backgroundColor: selected ? c.selected : c.surface,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: c.text,
-                          fontSize: 16,
-                          fontFamily: fonts.bold,
-                        }}
-                      >
-                        {sizeName(size)}
-                      </Text>
-                      <Text
-                        style={{
-                          color: c.secondary,
-                          fontSize: 13,
-                          lineHeight: 17,
-                          fontFamily: fonts.regular,
-                        }}
-                      >
-                        {sizeHint(size)}
-                      </Text>
-                    </Pressable>
-                  );
+            )}
+          </>
+        )}
+        {d.step === "auth" && !user && (
+          <>
+            {!signed ? (
+              <>
+                {note(
+                  t(
+                    "We'll text you a 6-digit code. No password needed.",
+                    "سنرسل لك رمزاً من 6 أرقام. لا حاجة لكلمة مرور.",
+                  ),
+                )}
+                {field("phone", t("Mobile number", "رقم الجوال"), false, {
+                  keyboard: "phone-pad",
+                  prefix: "+971",
+                  autoComplete: "tel-national",
+                  placeholder: "50 123 4567",
                 })}
-              </View>
-              {action(
-                t("Save vehicle", "حفظ السيارة"),
-                async () => {
-                  const make = val("make"),
-                    model = val("model"),
-                    plate = val("plate");
-                  const size = fields.size ?? suggested;
-                  if (!make || !model || !plate || !size)
-                    throw Error(
-                      t(
-                        "Enter make, model, plate and size.",
-                        "أدخل الشركة والطراز واللوحة والفئة.",
+                {codeSent &&
+                  field("otp", t("6-digit code", "الرمز من 6 أرقام"), false, {
+                    keyboard: "number-pad",
+                    autoComplete: "one-time-code",
+                  })}
+                {codeSent
+                  ? action(
+                      t("Verify and continue", "تحقق وتابع"),
+                      async () => {
+                        Storage.setItemSync(resumeKey, "garage");
+                        const r = await backend.verifyPhoneCode(
+                          localPhone(),
+                          val("otp"),
+                        );
+                        if (r.error) throw friendly(r.error);
+                      },
+                      "verify-code",
+                    )
+                  : action(
+                      t("Send code", "إرسال الرمز"),
+                      async () => {
+                        const r = await backend.requestPhoneCode(localPhone());
+                        if (r.error) throw friendly(r.error);
+                        setCodeSent(true);
+                      },
+                      "send-code",
+                    )}
+                {action(
+                  t("Use email instead", "استخدم البريد الإلكتروني"),
+                  () => setSigned(true),
+                  "email-auth",
+                  "ghost",
+                )}
+              </>
+            ) : (
+              <>
+                {field("email", t("Email", "البريد الإلكتروني"), false, {
+                  keyboard: "email-address",
+                  autoComplete: "email",
+                })}
+                {field("password", t("Password", "كلمة المرور"), true, {
+                  autoComplete: "password",
+                })}
+                {action(
+                  t("Sign in", "تسجيل الدخول"),
+                  async () => {
+                    Storage.setItemSync(resumeKey, "garage");
+                    const r = await backend.signInEmail(
+                      val("email"),
+                      fields.password ?? "",
+                    );
+                    if (r.error) throw r.error;
+                  },
+                  "sign-in",
+                )}
+                {action(
+                  t("Create an account", "إنشاء حساب"),
+                  async () => {
+                    Storage.setItemSync(resumeKey, "garage");
+                    const data = result(
+                      await backend.signUpEmail(
+                        val("email"),
+                        fields.password ?? "",
                       ),
                     );
-                  const v = result(
-                    await db
-                      .from("vehicles")
-                      .insert({
-                        make,
-                        model,
-                        plate,
-                        size,
-                        colour: val("colour"),
-                      })
-                      .select()
-                      .single(),
-                  ) as Vehicle;
-                  setVehicles((old) => [...old, v]);
-                  setAdding(false);
+                    if (!data.session)
+                      setMsg(
+                        t(
+                          "Check your email to confirm your account.",
+                          "راجع بريدك لتأكيد الحساب.",
+                        ),
+                      );
+                  },
+                  "create-account",
+                  "secondary",
+                )}
+                {action(
+                  t("Use phone instead", "استخدم الهاتف"),
+                  () => setSigned(false),
+                  "phone-auth",
+                  "ghost",
+                )}
+              </>
+            )}
+          </>
+        )}
+        {d.step === "garage" && (
+          <>
+            {vehicles.length > 0 && section(t("Your vehicles", "سياراتك"))}
+            {vehicles.map((v) => (
+              <Pressable
+                key={v.id}
+                testID={"vehicle-" + v.id}
+                accessibilityRole="button"
+                accessibilityLabel={v.make + " " + v.model + ", " + v.plate}
+                disabled={busy}
+                onPress={() =>
                   save({
                     vehicle: v.id,
                     step: "services",
@@ -1219,569 +1086,271 @@ function Flow({
                     extras: [],
                     slot: "",
                     request: "",
-                  });
-                },
-                "save-vehicle",
-              )}
-            </>
-          )}
-        </>
-      )}
-      {d.step === "services" && (
-        <>
-          {vehicle &&
-            note(
-              t(
-                "Prices for your " + sizeName(vehicle.size) + ", VAT included.",
-                "أسعار فئة " + sizeName(vehicle.size) + "، شاملة الضريبة.",
-              ),
-            )}
-          {catalog(true)}
-          {addons.length > 0 && section(t("Add-ons", "إضافات"))}
-          {addons.map((x) =>
-            button(
-              name(x),
-              () =>
-                save({
-                  extras: d.extras.includes(x.id)
-                    ? d.extras.filter((id) => id !== x.id)
-                    : [...d.extras, x.id],
-                  request: "",
-                }),
-              "extra-" + x.id,
-              d.extras.includes(x.id),
-            ),
-          )}
-          {service &&
-            action(
-              t("Continue to parking", "التالي: الموقف"),
-              () => go("location"),
-              "parking",
-            )}
-        </>
-      )}
-      {d.step === "location" && (
-        <>
-          {addresses.length > 0 &&
-            section(t("Saved parking", "المواقف المحفوظة"))}
-          {addresses.map((a) => (
-            <Pressable
-              key={a.id}
-              testID={"address-" + a.id}
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() =>
-                save({ address: a.id, step: "time", slot: "", request: "" })
-              }
-              style={({ pressed }) => ({
-                minHeight: 72,
-                borderRadius: tokens.radius.card,
-                padding: 16,
-                gap: 4,
-                backgroundColor: pressed ? c.selected : c.surface,
-                borderWidth: d.address === a.id ? 2 : 1,
-                borderColor: d.address === a.id ? c.accent : c.hairline,
-              })}
-            >
-              <Text
-                style={{ color: c.text, fontSize: 17, fontFamily: fonts.bold }}
-              >
-                {a.building}
-              </Text>
-              <Text
-                style={{
-                  color: c.secondary,
-                  fontSize: 14,
-                  fontFamily: fonts.regular,
-                }}
-              >
-                {[
-                  communityName(a.community_id),
-                  a.parking_level && t("Level ", "الطابق ") + a.parking_level,
-                  t("Bay ", "الموقف ") + a.bay,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-            </Pressable>
-          ))}
-          {addresses.length > 0 && !addingParking ? (
-            action(
-              t("Add another parking spot", "أضف موقفاً آخر"),
-              () => setAddingParking(true),
-              "add-parking",
-              "secondary",
-            )
-          ) : (
-            <>
-              {section(t("Community", "المنطقة"))}
-              {note(
-                t(
-                  "We currently wash in these communities.",
-                  "نخدم حالياً هذه المناطق.",
-                ),
-              )}
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {communities.map((cm) => {
-                  const selected = fields.community === cm.id;
-                  return (
-                    <Pressable
-                      key={cm.id}
-                      testID={"community-" + cm.id}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: selected }}
-                      onPress={() =>
-                        setFields((f) => ({ ...f, community: cm.id }))
-                      }
-                      style={{
-                        minHeight: 44,
-                        paddingHorizontal: 16,
-                        borderRadius: 999,
-                        justifyContent: "center",
-                        borderWidth: selected ? 2 : 1,
-                        borderColor: selected ? c.accent : c.hairline,
-                        backgroundColor: selected ? c.selected : c.surface,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: selected ? c.accent : c.text,
-                          fontSize: 15,
-                          fontFamily: selected ? fonts.semibold : fonts.medium,
-                        }}
-                      >
-                        {name(cm)}
-                      </Text>
-                    </Pressable>
-                  );
+                  })
+                }
+                style={({ pressed }) => ({
+                  minHeight: 72,
+                  borderRadius: tokens.radius.card,
+                  padding: 16,
+                  backgroundColor: pressed ? c.selected : c.surface,
+                  borderWidth: d.vehicle === v.id ? 2 : 1,
+                  borderColor: d.vehicle === v.id ? c.accent : c.hairline,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
                 })}
-              </View>
-              {section(t("Where is the car parked?", "أين تقف السيارة؟"))}
-              {field(
-                "building",
-                t("Building or tower", "المبنى أو البرج"),
-                false,
-                {
-                  placeholder: t("Marina Heights", "مارينا هايتس"),
-                },
-              )}
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                <View style={{ flex: 1 }}>
-                  {field("level", t("Parking level", "الطابق"), false, {
-                    placeholder: "B2",
-                  })}
-                </View>
-                <View style={{ flex: 1 }}>
-                  {field("bay", t("Bay number", "رقم الموقف"), false, {
-                    placeholder: "114",
-                  })}
-                </View>
-              </View>
-              {field(
-                "notes",
-                t("Access notes (optional)", "ملاحظات الدخول (اختياري)"),
-                false,
-                {
-                  placeholder: t(
-                    "Gate code, ask security…",
-                    "رمز البوابة، اسأل الأمن…",
-                  ),
-                },
-              )}
-              {(Platform.OS === "ios" ||
-                !!process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY) && (
-                <>
-                  {note(
-                    t(
-                      "Tap the map to pin your parking spot",
-                      "اضغط على الخريطة لتحديد موقفك",
-                    ),
-                  )}
-                  <View
-                    style={{
-                      borderRadius: tokens.radius.card,
-                      overflow: "hidden",
-                    }}
-                  >
-                    <MapView
-                      style={{ height: 220 }}
-                      initialRegion={{
-                        latitude: 25.12,
-                        longitude: 55.21,
-                        latitudeDelta: 0.35,
-                        longitudeDelta: 0.35,
-                      }}
-                      onPress={(event) => {
-                        const { latitude, longitude } =
-                          event.nativeEvent.coordinate;
-                        setFields((old) => ({
-                          ...old,
-                          lat: String(latitude),
-                          lng: String(longitude),
-                        }));
-                      }}
-                    >
-                      {val("lat") &&
-                      val("lng") &&
-                      Math.abs(Number(val("lat"))) <= 90 &&
-                      Math.abs(Number(val("lng"))) <= 180 ? (
-                        <Marker
-                          coordinate={{
-                            latitude: Number(val("lat")),
-                            longitude: Number(val("lng")),
-                          }}
-                        />
-                      ) : null}
-                    </MapView>
-                  </View>
-                </>
-              )}
-              {action(
-                showCoords
-                  ? t("Hide map coordinates", "إخفاء الإحداثيات")
-                  : t(
-                      "Add map coordinates (optional)",
-                      "أضف إحداثيات (اختياري)",
-                    ),
-                () => setShowCoords((v) => !v),
-                "toggle-coordinates",
-                "ghost",
-              )}
-              {showCoords && (
-                <View style={{ flexDirection: "row", gap: 12 }}>
-                  <View style={{ flex: 1 }}>
-                    {field("lat", t("Latitude", "خط العرض"), false, {
-                      keyboard: "number-pad",
-                    })}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    {field("lng", t("Longitude", "خط الطول"), false, {
-                      keyboard: "number-pad",
-                    })}
-                  </View>
-                </View>
-              )}
-              {action(
-                t("Save parking", "حفظ الموقف"),
-                async () => {
-                  const building = val("building"),
-                    bay = val("bay"),
-                    community_id = fields.community;
-                  if (!building || !bay || !community_id)
-                    throw Error(
-                      t(
-                        "Choose a community and enter building and bay.",
-                        "اختر المنطقة وأدخل المبنى والموقف.",
-                      ),
-                    );
-                  const latitude = val("lat") ? Number(val("lat")) : null,
-                    longitude = val("lng") ? Number(val("lng")) : null;
-                  if (
-                    (latitude === null) !== (longitude === null) ||
-                    (latitude !== null &&
-                      (!Number.isFinite(latitude) ||
-                        Math.abs(latitude) > 90)) ||
-                    (longitude !== null &&
-                      (!Number.isFinite(longitude) ||
-                        Math.abs(longitude) > 180))
-                  )
-                    throw Error(
-                      t("Enter valid coordinates.", "أدخل إحداثيات صحيحة."),
-                    );
-                  const a = result(
-                    await db
-                      .from("addresses")
-                      .insert({
-                        building,
-                        bay,
-                        community_id,
-                        parking_level: val("level"),
-                        access_notes: val("notes"),
-                        latitude,
-                        longitude,
-                      })
-                      .select()
-                      .single(),
-                  ) as Address;
-                  setAddresses((old) => [...old, a]);
-                  setAddingParking(false);
-                  save({ address: a.id, step: "time", slot: "", request: "" });
-                },
-                "save-parking",
-              )}
-            </>
-          )}
-        </>
-      )}
-      {d.step === "time" && (
-        <>
-          {note(t("All times are Dubai time.", "جميع المواعيد بتوقيت دبي."))}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
-          >
-            {Array.from({ length: 8 }, (_, i) => dubaiDay(i)).map((day) => {
-              const selected = d.day === day;
-              return (
-                <Pressable
-                  key={day}
-                  testID={"day-" + day}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
-                  accessibilityLabel={dayLabel(day)}
-                  onPress={() => save({ day, slot: "", request: "" })}
-                  style={{
-                    width: 64,
-                    height: 76,
-                    borderRadius: tokens.radius.control,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 2,
-                    backgroundColor: selected ? c.accent : c.surface,
-                    borderWidth: selected ? 0 : 1,
-                    borderColor: c.hairline,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: selected ? c.onAccent : c.secondary,
-                      fontSize: 13,
-                      fontFamily: fonts.medium,
-                    }}
-                  >
-                    {dayPart(day, "weekday")}
-                  </Text>
-                  <Text
-                    style={{
-                      color: selected ? c.onAccent : c.text,
-                      fontSize: 22,
-                      fontFamily: fonts.bold,
-                    }}
-                  >
-                    {dayPart(day, "day")}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          {section(dayLabel(d.day))}
-          {!quote && !msg && (
-            <ActivityIndicator color={c.accent} style={{ marginTop: 16 }} />
-          )}
-          {quote &&
-            !slots.length &&
-            note(
-              t(
-                "No times left on this day. Choose another day.",
-                "لا توجد مواعيد متاحة في هذا اليوم. اختر يوماً آخر.",
-              ),
-            )}
-          {quote && slots.length > 0 && (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-              {slots.map((s) => (
-                <Pressable
-                  key={s.id}
-                  testID={"slot-" + s.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={clock(s.starts_at)}
-                  onPress={() =>
-                    save({
-                      slot: s.id,
-                      start: s.starts_at,
-                      total: quote.total_fils,
-                      request:
-                        Date.now().toString(36) +
-                        "-" +
-                        Math.random().toString(36).slice(2),
-                      step: "review",
-                    })
-                  }
-                  style={({ pressed }) => ({
-                    width: "30%",
-                    flexGrow: 1,
-                    minHeight: 52,
-                    borderRadius: tokens.radius.control,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderWidth: 1,
-                    borderColor: pressed ? c.accent : c.hairline,
-                    backgroundColor: pressed ? c.selected : c.surface,
-                  })}
-                >
+              >
+                <View style={{ flex: 1, gap: 4 }}>
                   <Text
                     style={{
                       color: c.text,
                       fontSize: 17,
-                      fontFamily: fonts.semibold,
+                      fontFamily: fonts.bold,
                     }}
                   >
-                    {clock(s.starts_at)}
+                    {v.make + " " + v.model}
                   </Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
-        </>
-      )}
-      {d.step === "review" && (
-        <>
-          <View
-            style={{
-              borderRadius: tokens.radius.card,
-              backgroundColor: c.surface,
-              padding: 18,
-              gap: 14,
-            }}
-          >
-            {(
-              [
-                [
-                  t("Vehicle", "السيارة"),
-                  vehicle &&
-                    vehicle.make +
-                      " " +
-                      vehicle.model +
-                      " · " +
-                      vehicle.plate.toUpperCase(),
-                ],
-                [
-                  t("Wash", "الغسيل"),
-                  [
-                    service && name(service),
-                    ...addons.filter((a) => d.extras.includes(a.id)).map(name),
-                  ]
-                    .filter(Boolean)
-                    .join(" + "),
-                ],
-                [
-                  t("Parking", "الموقف"),
-                  address &&
-                    [
-                      address.building,
-                      address.parking_level &&
-                        t("Level ", "الطابق ") + address.parking_level,
-                      t("Bay ", "الموقف ") + address.bay,
-                    ]
-                      .filter(Boolean)
-                      .join(" · "),
-                ],
-                [
-                  t("Time", "الموعد"),
-                  d.start && dayLabel(d.day) + " · " + clock(d.start),
-                ],
-              ] as const
-            ).map(([label, value]) => (
-              <View key={label} style={{ gap: 2 }}>
-                <Text
+                  <Text
+                    style={{
+                      color: c.secondary,
+                      fontSize: 14,
+                      fontFamily: fonts.regular,
+                    }}
+                  >
+                    {sizeName(v.size)}
+                  </Text>
+                </View>
+                <View
                   style={{
-                    color: c.secondary,
-                    fontSize: 13,
-                    fontFamily: fonts.medium,
+                    borderWidth: 1.5,
+                    borderColor: c.text,
+                    borderRadius: 6,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    backgroundColor: c.background,
                   }}
                 >
-                  {label}
-                </Text>
+                  <Text
+                    style={{
+                      color: c.text,
+                      fontSize: 15,
+                      fontFamily: fonts.bold,
+                      letterSpacing: 1,
+                    }}
+                  >
+                    {v.plate.toUpperCase()}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+            {vehicles.length > 0 && !adding ? (
+              action(
+                t("Add another vehicle", "أضف سيارة أخرى"),
+                () => setAdding(true),
+                "add-vehicle",
+                "secondary",
+              )
+            ) : (
+              <>
+                {section(t("Add a vehicle", "أضف سيارة"))}
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    {field("make", t("Make", "الشركة"), false, {
+                      placeholder: "Toyota",
+                    })}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    {field("model", t("Model", "الطراز"), false, {
+                      placeholder: "Corolla",
+                    })}
+                  </View>
+                </View>
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    {field("plate", t("Plate", "اللوحة"), false, {
+                      placeholder: "A 12345",
+                    })}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    {field("colour", t("Colour", "اللون"), false, {
+                      placeholder: t("White", "أبيض"),
+                    })}
+                  </View>
+                </View>
+                {section(t("Vehicle size", "فئة السيارة"))}
+                {note(
+                  suggested && !fields.size
+                    ? t(
+                        "We picked " +
+                          sizeName(suggested) +
+                          " from your model. Change it if it's wrong.",
+                        "اخترنا " +
+                          sizeName(suggested) +
+                          " حسب الطراز. غيّرها إن لم تكن صحيحة.",
+                      )
+                    : t(
+                        "The price depends on the size of the vehicle.",
+                        "يعتمد السعر على فئة السيارة.",
+                      ),
+                )}
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}
+                >
+                  {sizes.map((size) => {
+                    const selected = (fields.size ?? suggested) === size;
+                    return (
+                      <Pressable
+                        key={size}
+                        testID={"size-" + size}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        onPress={() => setFields((f) => ({ ...f, size }))}
+                        style={{
+                          width: "47%",
+                          flexGrow: 1,
+                          minHeight: 84,
+                          borderRadius: tokens.radius.control,
+                          padding: 14,
+                          gap: 4,
+                          borderWidth: selected ? 2 : 1,
+                          borderColor: selected ? c.accent : c.hairline,
+                          backgroundColor: selected ? c.selected : c.surface,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: c.text,
+                            fontSize: 16,
+                            fontFamily: fonts.bold,
+                          }}
+                        >
+                          {sizeName(size)}
+                        </Text>
+                        <Text
+                          style={{
+                            color: c.secondary,
+                            fontSize: 13,
+                            lineHeight: 17,
+                            fontFamily: fonts.regular,
+                          }}
+                        >
+                          {sizeHint(size)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {action(
+                  t("Save vehicle", "حفظ السيارة"),
+                  async () => {
+                    const make = val("make"),
+                      model = val("model"),
+                      plate = val("plate");
+                    const size = fields.size ?? suggested;
+                    if (!make || !model || !plate || !size)
+                      throw Error(
+                        t(
+                          "Enter make, model, plate and size.",
+                          "أدخل الشركة والطراز واللوحة والفئة.",
+                        ),
+                      );
+                    const v = result(
+                      await db
+                        .from("vehicles")
+                        .insert({
+                          make,
+                          model,
+                          plate,
+                          size,
+                          colour: val("colour"),
+                        })
+                        .select()
+                        .single(),
+                    ) as Vehicle;
+                    setVehicles((old) => [...old, v]);
+                    setAdding(false);
+                    save({
+                      vehicle: v.id,
+                      step: "services",
+                      service: "",
+                      extras: [],
+                      slot: "",
+                      request: "",
+                    });
+                  },
+                  "save-vehicle",
+                )}
+              </>
+            )}
+          </>
+        )}
+        {d.step === "services" && (
+          <>
+            {vehicle &&
+              note(
+                t(
+                  "Prices for your " +
+                    sizeName(vehicle.size) +
+                    ", VAT included.",
+                  "أسعار فئة " + sizeName(vehicle.size) + "، شاملة الضريبة.",
+                ),
+              )}
+            {catalog(true)}
+            {addons.length > 0 && section(t("Add-ons", "إضافات"))}
+            {addons.map((x) =>
+              button(
+                name(x),
+                () =>
+                  save({
+                    extras: d.extras.includes(x.id)
+                      ? d.extras.filter((id) => id !== x.id)
+                      : [...d.extras, x.id],
+                    request: "",
+                  }),
+                "extra-" + x.id,
+                d.extras.includes(x.id),
+              ),
+            )}
+            {service &&
+              action(
+                t("Continue to parking", "التالي: الموقف"),
+                () => go("location"),
+                "parking",
+              )}
+          </>
+        )}
+        {d.step === "location" && (
+          <>
+            {addresses.length > 0 &&
+              section(t("Saved parking", "المواقف المحفوظة"))}
+            {addresses.map((a) => (
+              <Pressable
+                key={a.id}
+                testID={"address-" + a.id}
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() =>
+                  save({ address: a.id, step: "time", slot: "", request: "" })
+                }
+                style={({ pressed }) => ({
+                  minHeight: 72,
+                  borderRadius: tokens.radius.card,
+                  padding: 16,
+                  gap: 4,
+                  backgroundColor: pressed ? c.selected : c.surface,
+                  borderWidth: d.address === a.id ? 2 : 1,
+                  borderColor: d.address === a.id ? c.accent : c.hairline,
+                })}
+              >
                 <Text
                   style={{
                     color: c.text,
-                    fontSize: 16,
-                    fontFamily: fonts.semibold,
+                    fontSize: 17,
+                    fontFamily: fonts.bold,
                   }}
                 >
-                  {value || "—"}
+                  {a.building}
                 </Text>
-              </View>
-            ))}
-          </View>
-          {address?.latitude != null &&
-            action(
-              t("View parking on map", "عرض الموقف على الخريطة"),
-              () =>
-                Linking.openURL(
-                  "https://www.google.com/maps/search/?api=1&query=" +
-                    address.latitude +
-                    "," +
-                    address.longitude,
-                ),
-              "open-map",
-              "ghost",
-            )}
-          {!quote && !msg && <ActivityIndicator color={c.accent} />}
-          {quote && (
-            <>
-              <View
-                style={{
-                  borderRadius: tokens.radius.card,
-                  borderWidth: 1,
-                  borderColor: c.hairline,
-                  padding: 18,
-                  gap: 10,
-                }}
-              >
-                {(
-                  [
-                    [t("Subtotal", "المجموع الفرعي"), money(quote.net_fils)],
-                    [
-                      t("VAT 5%", "ضريبة القيمة المضافة 5٪"),
-                      money(quote.vat_fils),
-                    ],
-                  ] as const
-                ).map(([label, value]) => (
-                  <View
-                    key={label}
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: c.secondary,
-                        fontSize: 15,
-                        fontFamily: fonts.regular,
-                      }}
-                    >
-                      {label}
-                    </Text>
-                    <Text
-                      style={{
-                        color: c.text,
-                        fontSize: 15,
-                        fontFamily: fonts.medium,
-                      }}
-                    >
-                      {value}
-                    </Text>
-                  </View>
-                ))}
-                <View style={{ height: 1, backgroundColor: c.hairline }} />
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "baseline",
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: c.text,
-                      fontSize: 17,
-                      fontFamily: fonts.bold,
-                    }}
-                  >
-                    {t("Total", "الإجمالي")}
-                  </Text>
-                  <Text
-                    style={{
-                      color: c.accent,
-                      fontSize: 26,
-                      fontFamily: fonts.bold,
-                    }}
-                  >
-                    {money(quote.total_fils)}
-                  </Text>
-                </View>
                 <Text
                   style={{
                     color: c.secondary,
@@ -1789,207 +1358,395 @@ function Flow({
                     fontFamily: fonts.regular,
                   }}
                 >
-                  {t(
-                    "Paid in cash to the team on the day.",
-                    "يُدفع نقداً للفريق يوم الخدمة.",
-                  )}
+                  {[
+                    communityName(a.community_id),
+                    a.parking_level && t("Level ", "الطابق ") + a.parking_level,
+                    t("Bay ", "الموقف ") + a.bay,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </Text>
-              </View>
-              {action(
-                t("Confirm booking", "تأكيد الحجز"),
-                confirm,
-                "confirm-cash",
-              )}
-            </>
-          )}
-        </>
-      )}
-      {d.step === "confirmed" && (
-        <>
-          <Animated.View
-            entering={ZoomIn.springify()
-              .damping(14)
-              .reduceMotion(ReduceMotion.System)}
-            style={{ alignItems: "center", paddingVertical: 12 }}
-          >
-            <View
-              style={{
-                width: 96,
-                height: 96,
-                borderRadius: 48,
-                backgroundColor: c.accent,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <View
-                style={{
-                  width: 40,
-                  height: 20,
-                  marginTop: -8,
-                  borderLeftWidth: 6,
-                  borderBottomWidth: 6,
-                  borderColor: c.onAccent,
-                  transform: [{ rotate: "-45deg" }],
-                }}
-              />
-            </View>
-          </Animated.View>
-          <Text
-            style={{
-              color: c.text,
-              fontSize: 17,
-              lineHeight: 24,
-              textAlign: "center",
-              fontFamily: fonts.regular,
-            }}
-          >
-            {t(
-              "Your wash is booked. Pay the team in cash when they arrive.",
-              "تم حجز الغسيل. ادفع للفريق نقداً عند وصوله.",
+              </Pressable>
+            ))}
+            {addresses.length > 0 && !addingParking ? (
+              action(
+                t("Add another parking spot", "أضف موقفاً آخر"),
+                () => setAddingParking(true),
+                "add-parking",
+                "secondary",
+              )
+            ) : (
+              <>
+                {section(t("Community", "المنطقة"))}
+                {note(
+                  t(
+                    "We currently wash in these communities.",
+                    "نخدم حالياً هذه المناطق.",
+                  ),
+                )}
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                >
+                  {communities.map((cm) => {
+                    const selected = fields.community === cm.id;
+                    return (
+                      <Pressable
+                        key={cm.id}
+                        testID={"community-" + cm.id}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        onPress={() =>
+                          setFields((f) => ({ ...f, community: cm.id }))
+                        }
+                        style={{
+                          minHeight: 44,
+                          paddingHorizontal: 16,
+                          borderRadius: 999,
+                          justifyContent: "center",
+                          borderWidth: selected ? 2 : 1,
+                          borderColor: selected ? c.accent : c.hairline,
+                          backgroundColor: selected ? c.selected : c.surface,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: selected ? c.accent : c.text,
+                            fontSize: 15,
+                            fontFamily: selected
+                              ? fonts.semibold
+                              : fonts.medium,
+                          }}
+                        >
+                          {name(cm)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {section(t("Where is the car parked?", "أين تقف السيارة؟"))}
+                {field(
+                  "building",
+                  t("Building or tower", "المبنى أو البرج"),
+                  false,
+                  {
+                    placeholder: t("Marina Heights", "مارينا هايتس"),
+                  },
+                )}
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    {field("level", t("Parking level", "الطابق"), false, {
+                      placeholder: "B2",
+                    })}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    {field("bay", t("Bay number", "رقم الموقف"), false, {
+                      placeholder: "114",
+                    })}
+                  </View>
+                </View>
+                {field(
+                  "notes",
+                  t("Access notes (optional)", "ملاحظات الدخول (اختياري)"),
+                  false,
+                  {
+                    placeholder: t(
+                      "Gate code, ask security…",
+                      "رمز البوابة، اسأل الأمن…",
+                    ),
+                  },
+                )}
+                {(Platform.OS === "ios" ||
+                  !!process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY) && (
+                  <>
+                    {note(
+                      t(
+                        "Tap the map to pin your parking spot",
+                        "اضغط على الخريطة لتحديد موقفك",
+                      ),
+                    )}
+                    <View
+                      style={{
+                        borderRadius: tokens.radius.card,
+                        overflow: "hidden",
+                      }}
+                    >
+                      <MapView
+                        style={{ height: 220 }}
+                        initialRegion={{
+                          latitude: 25.12,
+                          longitude: 55.21,
+                          latitudeDelta: 0.35,
+                          longitudeDelta: 0.35,
+                        }}
+                        onPress={(event) => {
+                          const { latitude, longitude } =
+                            event.nativeEvent.coordinate;
+                          setFields((old) => ({
+                            ...old,
+                            lat: String(latitude),
+                            lng: String(longitude),
+                          }));
+                        }}
+                      >
+                        {val("lat") &&
+                        val("lng") &&
+                        Math.abs(Number(val("lat"))) <= 90 &&
+                        Math.abs(Number(val("lng"))) <= 180 ? (
+                          <Marker
+                            coordinate={{
+                              latitude: Number(val("lat")),
+                              longitude: Number(val("lng")),
+                            }}
+                          />
+                        ) : null}
+                      </MapView>
+                    </View>
+                  </>
+                )}
+                {action(
+                  showCoords
+                    ? t("Hide map coordinates", "إخفاء الإحداثيات")
+                    : t(
+                        "Add map coordinates (optional)",
+                        "أضف إحداثيات (اختياري)",
+                      ),
+                  () => setShowCoords((v) => !v),
+                  "toggle-coordinates",
+                  "ghost",
+                )}
+                {showCoords && (
+                  <View style={{ flexDirection: "row", gap: 12 }}>
+                    <View style={{ flex: 1 }}>
+                      {field("lat", t("Latitude", "خط العرض"), false, {
+                        keyboard: "number-pad",
+                      })}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      {field("lng", t("Longitude", "خط الطول"), false, {
+                        keyboard: "number-pad",
+                      })}
+                    </View>
+                  </View>
+                )}
+                {action(
+                  t("Save parking", "حفظ الموقف"),
+                  async () => {
+                    const building = val("building"),
+                      bay = val("bay"),
+                      community_id = fields.community;
+                    if (!building || !bay || !community_id)
+                      throw Error(
+                        t(
+                          "Choose a community and enter building and bay.",
+                          "اختر المنطقة وأدخل المبنى والموقف.",
+                        ),
+                      );
+                    const latitude = val("lat") ? Number(val("lat")) : null,
+                      longitude = val("lng") ? Number(val("lng")) : null;
+                    if (
+                      (latitude === null) !== (longitude === null) ||
+                      (latitude !== null &&
+                        (!Number.isFinite(latitude) ||
+                          Math.abs(latitude) > 90)) ||
+                      (longitude !== null &&
+                        (!Number.isFinite(longitude) ||
+                          Math.abs(longitude) > 180))
+                    )
+                      throw Error(
+                        t("Enter valid coordinates.", "أدخل إحداثيات صحيحة."),
+                      );
+                    const a = result(
+                      await db
+                        .from("addresses")
+                        .insert({
+                          building,
+                          bay,
+                          community_id,
+                          parking_level: val("level"),
+                          access_notes: val("notes"),
+                          latitude,
+                          longitude,
+                        })
+                        .select()
+                        .single(),
+                    ) as Address;
+                    setAddresses((old) => [...old, a]);
+                    setAddingParking(false);
+                    save({
+                      address: a.id,
+                      step: "time",
+                      slot: "",
+                      request: "",
+                    });
+                  },
+                  "save-parking",
+                )}
+              </>
             )}
-          </Text>
-          <View
-            accessible
-            style={{
-              alignSelf: "center",
-              borderRadius: tokens.radius.control,
-              backgroundColor: c.surface,
-              paddingHorizontal: 18,
-              paddingVertical: 12,
-              alignItems: "center",
-              gap: 2,
-            }}
-          >
-            <Text
-              style={{
-                color: c.secondary,
-                fontSize: 13,
-                fontFamily: fonts.medium,
-              }}
+          </>
+        )}
+        {d.step === "time" && (
+          <>
+            {note(t("All times are Dubai time.", "جميع المواعيد بتوقيت دبي."))}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
             >
-              {t("Booking reference", "مرجع الحجز")}
-            </Text>
-            <Text
-              selectable
-              style={{
-                color: c.text,
-                fontSize: 20,
-                fontFamily: fonts.bold,
-                letterSpacing: 1.5,
-              }}
-            >
-              {reference(d.request)}
-            </Text>
-          </View>
-          {action(
-            t("View my bookings", "عرض حجوزاتي"),
-            () => go("history"),
-            "view-history",
-          )}
-          {action(t("Back to home", "العودة للرئيسية"), close, "home", "ghost")}
-        </>
-      )}
-      {d.step === "history" && (
-        <>
-          {history.length === 0 && (
+              {Array.from({ length: 8 }, (_, i) => dubaiDay(i)).map((day) => {
+                const selected = d.day === day;
+                return (
+                  <Pressable
+                    key={day}
+                    testID={"day-" + day}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={dayLabel(day)}
+                    onPress={() => save({ day, slot: "", request: "" })}
+                    style={{
+                      width: 64,
+                      height: 76,
+                      borderRadius: tokens.radius.control,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 2,
+                      backgroundColor: selected ? c.accent : c.surface,
+                      borderWidth: selected ? 0 : 1,
+                      borderColor: c.hairline,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: selected ? c.onAccent : c.secondary,
+                        fontSize: 13,
+                        fontFamily: fonts.medium,
+                      }}
+                    >
+                      {dayPart(day, "weekday")}
+                    </Text>
+                    <Text
+                      style={{
+                        color: selected ? c.onAccent : c.text,
+                        fontSize: 22,
+                        fontFamily: fonts.bold,
+                      }}
+                    >
+                      {dayPart(day, "day")}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            {section(dayLabel(d.day))}
+            {!quote && !msg && (
+              <ActivityIndicator color={c.accent} style={{ marginTop: 16 }} />
+            )}
+            {quote &&
+              !slots.length &&
+              note(
+                t(
+                  "No times left on this day. Choose another day.",
+                  "لا توجد مواعيد متاحة في هذا اليوم. اختر يوماً آخر.",
+                ),
+              )}
+            {quote && slots.length > 0 && (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                {slots.map((s) => (
+                  <Pressable
+                    key={s.id}
+                    testID={"slot-" + s.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={clock(s.starts_at)}
+                    onPress={() =>
+                      save({
+                        slot: s.id,
+                        start: s.starts_at,
+                        total: quote.total_fils,
+                        request:
+                          Date.now().toString(36) +
+                          "-" +
+                          Math.random().toString(36).slice(2),
+                        step: "review",
+                      })
+                    }
+                    style={({ pressed }) => ({
+                      width: "30%",
+                      flexGrow: 1,
+                      minHeight: 52,
+                      borderRadius: tokens.radius.control,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderWidth: 1,
+                      borderColor: pressed ? c.accent : c.hairline,
+                      backgroundColor: pressed ? c.selected : c.surface,
+                    })}
+                  >
+                    <Text
+                      style={{
+                        color: c.text,
+                        fontSize: 17,
+                        fontFamily: fonts.semibold,
+                      }}
+                    >
+                      {clock(s.starts_at)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </>
+        )}
+        {d.step === "review" && (
+          <>
             <View
               style={{
                 borderRadius: tokens.radius.card,
                 backgroundColor: c.surface,
-                padding: 24,
+                padding: 18,
                 gap: 14,
-                alignItems: "center",
               }}
             >
-              <Text
-                style={{
-                  color: c.text,
-                  fontSize: 17,
-                  fontFamily: fonts.semibold,
-                }}
-              >
-                {t("No bookings yet", "لا توجد حجوزات بعد")}
-              </Text>
-              {action(
-                t("Book a wash", "احجز غسيلاً"),
-                () => go("garage"),
-                "history-book",
-              )}
-            </View>
-          )}
-          {history.map((b) => {
-            const s = services.find((x) => x.id === b.service_id);
-            return (
-              <View
-                key={b.id}
-                accessible
-                style={{
-                  borderRadius: tokens.radius.card,
-                  backgroundColor: c.surface,
-                  padding: 16,
-                  gap: 6,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    gap: 12,
-                  }}
-                >
-                  <Text
-                    style={{
-                      flex: 1,
-                      color: c.text,
-                      fontSize: 17,
-                      fontFamily: fonts.bold,
-                    }}
-                  >
-                    {s ? name(s) : b.service_id}
-                  </Text>
-                  <Text
-                    style={{
-                      color: c.accent,
-                      fontSize: 17,
-                      fontFamily: fonts.bold,
-                    }}
-                  >
-                    {money(b.total_fils)}
-                  </Text>
-                </View>
-                <Text
-                  style={{
-                    color: c.secondary,
-                    fontSize: 14,
-                    fontFamily: fonts.regular,
-                  }}
-                >
-                  {time(b.starts_at)}
-                </Text>
-                <View
-                  style={{ flexDirection: "row", gap: 8, alignItems: "center" }}
-                >
-                  {b.status && (
-                    <View
-                      style={{
-                        borderRadius: 999,
-                        paddingHorizontal: 10,
-                        paddingVertical: 3,
-                        backgroundColor: c.selected,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          color: c.accent,
-                          fontSize: 12,
-                          fontFamily: fonts.semibold,
-                        }}
-                      >
-                        {statusName(b.status)}
-                      </Text>
-                    </View>
-                  )}
+              {(
+                [
+                  [
+                    t("Vehicle", "السيارة"),
+                    vehicle &&
+                      vehicle.make +
+                        " " +
+                        vehicle.model +
+                        " · " +
+                        vehicle.plate.toUpperCase(),
+                  ],
+                  [
+                    t("Wash", "الغسيل"),
+                    [
+                      service && name(service),
+                      ...addons
+                        .filter((a) => d.extras.includes(a.id))
+                        .map(name),
+                    ]
+                      .filter(Boolean)
+                      .join(" + "),
+                  ],
+                  [
+                    t("Parking", "الموقف"),
+                    address &&
+                      [
+                        address.building,
+                        address.parking_level &&
+                          t("Level ", "الطابق ") + address.parking_level,
+                        t("Bay ", "الموقف ") + address.bay,
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                  ],
+                  [
+                    t("Time", "الموعد"),
+                    d.start && dayLabel(d.day) + " · " + clock(d.start),
+                  ],
+                ] as const
+              ).map(([label, value]) => (
+                <View key={label} style={{ gap: 2 }}>
                   <Text
                     style={{
                       color: c.secondary,
@@ -1997,14 +1754,355 @@ function Flow({
                       fontFamily: fonts.medium,
                     }}
                   >
-                    {reference(b.id)}
+                    {label}
+                  </Text>
+                  <Text
+                    style={{
+                      color: c.text,
+                      fontSize: 16,
+                      fontFamily: fonts.semibold,
+                    }}
+                  >
+                    {value || "—"}
                   </Text>
                 </View>
+              ))}
+            </View>
+            {address?.latitude != null &&
+              action(
+                t("View parking on map", "عرض الموقف على الخريطة"),
+                () =>
+                  Linking.openURL(
+                    "https://www.google.com/maps/search/?api=1&query=" +
+                      address.latitude +
+                      "," +
+                      address.longitude,
+                  ),
+                "open-map",
+                "ghost",
+              )}
+            {!quote && !msg && <ActivityIndicator color={c.accent} />}
+            {quote && (
+              <>
+                <View
+                  style={{
+                    borderRadius: tokens.radius.card,
+                    borderWidth: 1,
+                    borderColor: c.hairline,
+                    padding: 18,
+                    gap: 10,
+                  }}
+                >
+                  {(
+                    [
+                      [t("Subtotal", "المجموع الفرعي"), money(quote.net_fils)],
+                      [
+                        t("VAT 5%", "ضريبة القيمة المضافة 5٪"),
+                        money(quote.vat_fils),
+                      ],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <View
+                      key={label}
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: c.secondary,
+                          fontSize: 15,
+                          fontFamily: fonts.regular,
+                        }}
+                      >
+                        {label}
+                      </Text>
+                      <Text
+                        style={{
+                          color: c.text,
+                          fontSize: 15,
+                          fontFamily: fonts.medium,
+                        }}
+                      >
+                        {value}
+                      </Text>
+                    </View>
+                  ))}
+                  <View style={{ height: 1, backgroundColor: c.hairline }} />
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "baseline",
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: c.text,
+                        fontSize: 17,
+                        fontFamily: fonts.bold,
+                      }}
+                    >
+                      {t("Total", "الإجمالي")}
+                    </Text>
+                    <Text
+                      style={{
+                        color: c.accent,
+                        fontSize: 26,
+                        fontFamily: fonts.bold,
+                      }}
+                    >
+                      {money(quote.total_fils)}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      color: c.secondary,
+                      fontSize: 14,
+                      fontFamily: fonts.regular,
+                    }}
+                  >
+                    {t(
+                      "Paid in cash to the team on the day.",
+                      "يُدفع نقداً للفريق يوم الخدمة.",
+                    )}
+                  </Text>
+                </View>
+                {action(
+                  t("Confirm booking", "تأكيد الحجز"),
+                  confirm,
+                  "confirm-cash",
+                )}
+              </>
+            )}
+          </>
+        )}
+        {d.step === "confirmed" && (
+          <>
+            <Animated.View
+              entering={ZoomIn.springify()
+                .damping(14)
+                .reduceMotion(ReduceMotion.System)}
+              style={{ alignItems: "center", paddingVertical: 12 }}
+            >
+              <View
+                style={{
+                  width: 96,
+                  height: 96,
+                  borderRadius: 48,
+                  backgroundColor: c.accent,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <View
+                  style={{
+                    width: 40,
+                    height: 20,
+                    marginTop: -8,
+                    borderLeftWidth: 6,
+                    borderBottomWidth: 6,
+                    borderColor: c.onAccent,
+                    transform: [{ rotate: "-45deg" }],
+                  }}
+                />
               </View>
-            );
-          })}
-        </>
+            </Animated.View>
+            <Text
+              style={{
+                color: c.text,
+                fontSize: 17,
+                lineHeight: 24,
+                textAlign: "center",
+                fontFamily: fonts.regular,
+              }}
+            >
+              {t(
+                "Your wash is booked. Pay the team in cash when they arrive.",
+                "تم حجز الغسيل. ادفع للفريق نقداً عند وصوله.",
+              )}
+            </Text>
+            <View
+              accessible
+              style={{
+                alignSelf: "center",
+                borderRadius: tokens.radius.control,
+                backgroundColor: c.surface,
+                paddingHorizontal: 18,
+                paddingVertical: 12,
+                alignItems: "center",
+                gap: 2,
+              }}
+            >
+              <Text
+                style={{
+                  color: c.secondary,
+                  fontSize: 13,
+                  fontFamily: fonts.medium,
+                }}
+              >
+                {t("Booking reference", "مرجع الحجز")}
+              </Text>
+              <Text
+                selectable
+                style={{
+                  color: c.text,
+                  fontSize: 20,
+                  fontFamily: fonts.bold,
+                  letterSpacing: 1.5,
+                }}
+              >
+                {reference(d.request)}
+              </Text>
+            </View>
+            {action(
+              t("View my bookings", "عرض حجوزاتي"),
+              () => go("history"),
+              "view-history",
+            )}
+            {action(
+              t("Back to home", "العودة للرئيسية"),
+              close,
+              "home",
+              "ghost",
+            )}
+          </>
+        )}
+        {d.step === "history" && (
+          <>
+            {history.length === 0 && (
+              <View
+                style={{
+                  borderRadius: tokens.radius.card,
+                  backgroundColor: c.surface,
+                  padding: 24,
+                  gap: 14,
+                  alignItems: "center",
+                }}
+              >
+                <Text
+                  style={{
+                    color: c.text,
+                    fontSize: 17,
+                    fontFamily: fonts.semibold,
+                  }}
+                >
+                  {t("No bookings yet", "لا توجد حجوزات بعد")}
+                </Text>
+                {action(
+                  t("Book a wash", "احجز غسيلاً"),
+                  () => go("garage"),
+                  "history-book",
+                )}
+              </View>
+            )}
+            {history.map((b) => {
+              const s = services.find((x) => x.id === b.service_id);
+              return (
+                <View
+                  key={b.id}
+                  accessible
+                  style={{
+                    borderRadius: tokens.radius.card,
+                    backgroundColor: c.surface,
+                    padding: 16,
+                    gap: 6,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      gap: 12,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        flex: 1,
+                        color: c.text,
+                        fontSize: 17,
+                        fontFamily: fonts.bold,
+                      }}
+                    >
+                      {s ? name(s) : b.service_id}
+                    </Text>
+                    <Text
+                      style={{
+                        color: c.accent,
+                        fontSize: 17,
+                        fontFamily: fonts.bold,
+                      }}
+                    >
+                      {money(b.total_fils)}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      color: c.secondary,
+                      fontSize: 14,
+                      fontFamily: fonts.regular,
+                    }}
+                  >
+                    {time(b.starts_at)}
+                  </Text>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      gap: 8,
+                      alignItems: "center",
+                    }}
+                  >
+                    {b.status && (
+                      <View
+                        style={{
+                          borderRadius: 999,
+                          paddingHorizontal: 10,
+                          paddingVertical: 3,
+                          backgroundColor: c.selected,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: c.accent,
+                            fontSize: 12,
+                            fontFamily: fonts.semibold,
+                          }}
+                        >
+                          {statusName(b.status)}
+                        </Text>
+                      </View>
+                    )}
+                    <Text
+                      style={{
+                        color: c.secondary,
+                        fontSize: 13,
+                        fontFamily: fonts.medium,
+                      }}
+                    >
+                      {reference(b.id)}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </>
+        )}
+      </ScrollView>
+      {footer && (
+        <View
+          style={{
+            paddingHorizontal: 24,
+            paddingTop: 12,
+            paddingBottom: 16,
+            borderTopWidth: 1,
+            borderTopColor: c.hairline,
+            backgroundColor: c.background,
+          }}
+        >
+          {footer}
+        </View>
       )}
-    </ScrollView>
+    </KeyboardAvoidingView>
   );
 }

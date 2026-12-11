@@ -10,6 +10,8 @@ appId: ae.baywash.mobile
     id: "settings-back"
 - tapOn:
     id: "browse-washes"
+- tapOn:
+    id: "start-sign-in"
 - scrollUntilVisible:
     element:
       id: "email-auth"
@@ -38,12 +40,7 @@ appId: ae.baywash.mobile
     direction: DOWN
 - tapOn:
     id: "sign-in"
-- scrollUntilVisible:
-    element:
-      id: "book"
-    direction: DOWN
-- tapOn:
-    id: "book"
+- assertVisible: "Your garage"
 - scrollUntilVisible:
     element:
       id: "make"
