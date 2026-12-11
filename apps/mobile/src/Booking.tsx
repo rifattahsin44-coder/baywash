@@ -39,10 +39,17 @@ type Address = {
 type Named = { id: string; name_en: string; name_ar: string };
 type Service = Named & {
   minutes: number;
+  popular: boolean;
   includes_en: string[];
   includes_ar: string[];
 };
-type Slot = { id: string; starts_at: string };
+type Addon = Named & { minutes: number };
+type Slot = {
+  id: string;
+  starts_at: string;
+  ends_at?: string;
+  remaining?: number;
+};
 type Quote = {
   total_fils: number;
   vat_fils: number;
@@ -250,6 +257,9 @@ function Flow({
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(date));
+  // Arrival window, e.g. "08:00 – 12:00".
+  const slotWindow = (slot: Slot) =>
+    clock(slot.starts_at) + (slot.ends_at ? " – " + clock(slot.ends_at) : "");
   const dayPart = (day: string, part: "weekday" | "day") =>
     new Intl.DateTimeFormat(ar ? "ar-AE" : "en-GB", {
       timeZone: "UTC",
@@ -295,12 +305,15 @@ function Flow({
     [addingParking, setAddingParking] = useState(false),
     [showCoords, setShowCoords] = useState(false);
   const [services, setServices] = useState<Service[]>([]),
-    [addons, setAddons] = useState<Named[]>([]),
+    [addons, setAddons] = useState<Addon[]>([]),
     [communities, setCommunities] = useState<Named[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]),
     [addresses, setAddresses] = useState<Address[]>([]);
   const [prices, setPrices] = useState<
     { service_id: string; size: string; fils: number }[]
+  >([]);
+  const [addonPrices, setAddonPrices] = useState<
+    { addon_id: string; size: string; fils: number }[]
   >([]);
   const [slots, setSlots] = useState<Slot[]>([]),
     [quote, setQuote] = useState<Quote | null>(null),
@@ -316,7 +329,7 @@ function Flow({
   useEffect(() => {
     let active = true;
     async function load() {
-      const [s, x, cm, v, a, p, h] = await Promise.all([
+      const [s, x, cm, v, a, p, h, ap] = await Promise.all([
         db.from("services").select("*").eq("active", true).order("minutes"),
         db.from("addons").select("*").eq("active", true),
         db
@@ -332,12 +345,14 @@ function Flow({
               .select("*")
               .order("created_at", { ascending: false })
           : null,
+        db.from("addon_prices").select("*"),
       ]);
       if (!active) return;
       setServices(result(s));
       setAddons(result(x));
       setCommunities(result(cm));
       setPrices(result(p));
+      setAddonPrices(result(ap));
       if (v) setVehicles(result(v));
       if (a) setAddresses(result(a));
       if (h) setHistory(result(h));
@@ -449,50 +464,6 @@ function Flow({
       running.delete(lock);
     }
   }
-  // A selectable row: vehicles, communities, add-ons, days and times.
-  const button = (
-    label: string,
-    fn: () => void | Promise<void>,
-    id?: string,
-    selected = false,
-  ) => (
-    <Pressable
-      key={id ?? label}
-      testID={id}
-      accessibilityRole="button"
-      accessibilityState={{ selected, busy }}
-      onPress={() => void run(fn)}
-      android_ripple={{ color: c.selected }}
-      style={({ pressed }) => ({
-        minHeight: 56,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        borderRadius: tokens.radius.control,
-        borderWidth: selected ? 2 : 1,
-        borderColor: selected ? c.accent : c.hairline,
-        backgroundColor: selected
-          ? c.selected
-          : pressed
-            ? c.selected
-            : c.surface,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-      })}
-    >
-      <Text
-        style={{
-          flex: 1,
-          color: c.text,
-          fontSize: 16,
-          fontFamily: selected ? fonts.semibold : fonts.medium,
-        }}
-      >
-        {label}
-      </Text>
-      {selected && <Tick color={c.accent} ink={c.onAccent} />}
-    </Pressable>
-  );
   // The one main action of a step.
   const action = (
     label: string,
@@ -642,11 +613,40 @@ function Flow({
             style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
           >
             <View style={{ flex: 1, gap: 8 }}>
-              <Text
-                style={{ color: c.text, fontSize: 19, fontFamily: fonts.bold }}
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
               >
-                {name(s)}
-              </Text>
+                <Text
+                  style={{
+                    color: c.text,
+                    fontSize: 19,
+                    fontFamily: fonts.bold,
+                  }}
+                >
+                  {name(s)}
+                </Text>
+                {s.popular && (
+                  <View
+                    style={{
+                      borderRadius: 999,
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      backgroundColor: c.accent,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: c.onAccent,
+                        fontSize: 11,
+                        fontFamily: fonts.bold,
+                      }}
+                    >
+                      {t("Popular", "الأكثر طلباً")}
+                    </Text>
+                  </View>
+                )}
+                {selected && <Tick color={c.accent} ink={c.onAccent} />}
+              </View>
               <View
                 style={{
                   alignSelf: "flex-start",
@@ -785,20 +785,78 @@ function Flow({
     save({ ...blank(), step: "confirmed", request: receipt.id });
     reload((n) => n + 1);
   }
+  const addonPrice = (id: string) =>
+    vehicle
+      ? addonPrices.find((p) => p.addon_id === id && p.size === vehicle.size)
+          ?.fils
+      : undefined;
+  const servicePrice = service ? pricesFor(service.id)[0]?.fils : undefined;
+  // Shown while choosing; the server's quote on the review screen is final.
+  const estimate =
+    servicePrice === undefined
+      ? undefined
+      : servicePrice +
+        d.extras.reduce((sum, id) => sum + (addonPrice(id) ?? 0), 0);
   const position = (journey as readonly string[]).indexOf(d.step);
   const footer =
-    d.step === "browse"
-      ? user
-        ? action(t("Book a wash", "احجز غسيلاً"), () => go("garage"), "book")
-        : action(
-            t("Sign in to book", "سجّل الدخول للحجز"),
-            () => {
-              resumeBookingAt("garage");
-              openAuth();
-            },
-            "start-sign-in",
-          )
-      : null;
+    d.step === "services" && service ? (
+      <View style={{ gap: 10 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "baseline",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            style={{
+              flex: 1,
+              color: c.secondary,
+              fontSize: 14,
+              fontFamily: fonts.medium,
+            }}
+          >
+            {name(service) +
+              (d.extras.length
+                ? " + " +
+                  d.extras.length +
+                  t(d.extras.length === 1 ? " add-on" : " add-ons", " إضافة")
+                : "")}
+          </Text>
+          {estimate !== undefined && (
+            <Text
+              style={{
+                color: c.text,
+                fontSize: 22,
+                fontFamily: fonts.bold,
+              }}
+            >
+              {money(estimate)}
+            </Text>
+          )}
+        </View>
+        {action(
+          t("Continue to parking", "التالي: الموقف"),
+          () => go("location"),
+          "parking",
+        )}
+      </View>
+    ) : d.step === "browse" ? (
+      user ? (
+        action(t("Book a wash", "احجز غسيلاً"), () => go("garage"), "book")
+      ) : (
+        action(
+          t("Sign in to book", "سجّل الدخول للحجز"),
+          () => {
+            resumeBookingAt("garage");
+            openAuth();
+          },
+          "start-sign-in",
+        )
+      )
+    ) : null;
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <ScrollView
@@ -1079,27 +1137,119 @@ function Flow({
                 ),
               )}
             {catalog(true)}
-            {addons.length > 0 && section(t("Add-ons", "إضافات"))}
-            {addons.map((x) =>
-              button(
-                name(x),
-                () =>
-                  save({
-                    extras: d.extras.includes(x.id)
-                      ? d.extras.filter((id) => id !== x.id)
-                      : [...d.extras, x.id],
-                    request: "",
-                  }),
-                "extra-" + x.id,
-                d.extras.includes(x.id),
-              ),
+            {vehicle && addons.some((x) => addonPrice(x.id) !== undefined) && (
+              <View style={{ gap: 4, marginTop: 8 }}>
+                {section(t("Make it even better", "أضف لمسة إضافية"))}
+                {note(
+                  t(
+                    "Optional extras, done during the same visit.",
+                    "إضافات اختيارية تُنجز في الزيارة نفسها.",
+                  ),
+                )}
+              </View>
             )}
-            {service &&
-              action(
-                t("Continue to parking", "التالي: الموقف"),
-                () => go("location"),
-                "parking",
-              )}
+            {vehicle &&
+              addons.map((x) => {
+                const price = addonPrice(x.id);
+                if (price === undefined) return null;
+                const selected = d.extras.includes(x.id);
+                return (
+                  <Pressable
+                    key={x.id}
+                    testID={"extra-" + x.id}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={
+                      name(x) +
+                      ", " +
+                      money(price) +
+                      ", " +
+                      x.minutes +
+                      t(" minutes", " دقيقة")
+                    }
+                    onPress={() =>
+                      save({
+                        extras: selected
+                          ? d.extras.filter((id) => id !== x.id)
+                          : [...d.extras, x.id],
+                        request: "",
+                      })
+                    }
+                    style={({ pressed }) => ({
+                      minHeight: 64,
+                      borderRadius: tokens.radius.control,
+                      paddingHorizontal: 16,
+                      paddingVertical: 12,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 14,
+                      borderWidth: selected ? 2 : 1,
+                      borderColor: selected ? c.accent : c.hairline,
+                      backgroundColor: selected
+                        ? c.selected
+                        : pressed
+                          ? c.selected
+                          : c.surface,
+                    })}
+                  >
+                    <View
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 7,
+                        borderWidth: 2,
+                        borderColor: selected ? c.accent : c.border,
+                        backgroundColor: selected ? c.accent : "transparent",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {selected && (
+                        <View
+                          style={{
+                            width: 10,
+                            height: 5,
+                            marginTop: -2,
+                            borderLeftWidth: 2,
+                            borderBottomWidth: 2,
+                            borderColor: c.onAccent,
+                            transform: [{ rotate: "-45deg" }],
+                          }}
+                        />
+                      )}
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        style={{
+                          color: c.text,
+                          fontSize: 16,
+                          fontFamily: fonts.semibold,
+                        }}
+                      >
+                        {name(x)}
+                      </Text>
+                      <Text
+                        style={{
+                          color: c.secondary,
+                          fontSize: 13,
+                          fontFamily: fonts.regular,
+                        }}
+                      >
+                        {"+" + x.minutes + t(" min", " دقيقة")}
+                      </Text>
+                    </View>
+                    <Text
+                      style={{
+                        color: c.accent,
+                        fontSize: 16,
+                        fontFamily: fonts.bold,
+                      }}
+                    >
+                      {"+" + money(price)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
           </>
         )}
         {d.step === "location" && (
@@ -1438,7 +1588,7 @@ function Flow({
                     key={s.id}
                     testID={"slot-" + s.id}
                     accessibilityRole="button"
-                    accessibilityLabel={clock(s.starts_at)}
+                    accessibilityLabel={slotWindow(s)}
                     onPress={() =>
                       save({
                         slot: s.id,
@@ -1452,9 +1602,10 @@ function Flow({
                       })
                     }
                     style={({ pressed }) => ({
-                      width: "30%",
+                      width: "47%",
                       flexGrow: 1,
-                      minHeight: 52,
+                      minHeight: 64,
+                      gap: 2,
                       borderRadius: tokens.radius.control,
                       alignItems: "center",
                       justifyContent: "center",
@@ -1470,8 +1621,21 @@ function Flow({
                         fontFamily: fonts.semibold,
                       }}
                     >
-                      {clock(s.starts_at)}
+                      {slotWindow(s)}
                     </Text>
+                    {s.remaining !== undefined && (
+                      <Text
+                        style={{
+                          color: s.remaining <= 1 ? "#8A1F2E" : c.secondary,
+                          fontSize: 12,
+                          fontFamily: fonts.medium,
+                        }}
+                      >
+                        {s.remaining <= 1
+                          ? t("Last team available", "آخر فريق متاح")
+                          : s.remaining + t(" teams available", " فرق متاحة")}
+                      </Text>
+                    )}
                   </Pressable>
                 ))}
               </View>
