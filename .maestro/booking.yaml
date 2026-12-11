@@ -102,10 +102,12 @@ appId: ae.baywash.mobile
     id: "save-parking"
 - scrollUntilVisible:
     element:
-      id: "slot-.*"
+      id: "time-.*"
     direction: DOWN
 - tapOn:
-    id: "slot-.*"
+    id: "time-.*"
+- tapOn:
+    id: "continue-time"
 - assertVisible: "Review booking"
 - stopApp
 - launchApp

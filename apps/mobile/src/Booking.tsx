@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import Animated, { ReduceMotion, ZoomIn } from "react-native-reanimated";
 import { ParkingMap, prefetchMapStyle } from "./ParkingMap";
+import { Calendar, type CalendarDay, type TimeOption } from "./Calendar";
 import {
   BackHandler,
   KeyboardAvoidingView,
@@ -44,12 +45,6 @@ type Service = Named & {
   includes_ar: string[];
 };
 type Addon = Named & { minutes: number };
-type Slot = {
-  id: string;
-  starts_at: string;
-  ends_at?: string;
-  remaining?: number;
-};
 type Quote = {
   total_fils: number;
   vat_fils: number;
@@ -257,14 +252,6 @@ function Flow({
       hour: "2-digit",
       minute: "2-digit",
     }).format(new Date(date));
-  // Arrival window, e.g. "08:00 – 12:00".
-  const slotWindow = (slot: Slot) =>
-    clock(slot.starts_at) + (slot.ends_at ? " – " + clock(slot.ends_at) : "");
-  const dayPart = (day: string, part: "weekday" | "day") =>
-    new Intl.DateTimeFormat(ar ? "ar-AE" : "en-GB", {
-      timeZone: "UTC",
-      ...(part === "weekday" ? { weekday: "short" } : { day: "numeric" }),
-    }).format(new Date(day + "T00:00:00Z"));
   const dayLabel = (day: string) => {
     if (day === dubaiDay(0)) return t("Today", "اليوم");
     if (day === dubaiDay(1)) return t("Tomorrow", "غداً");
@@ -315,13 +302,28 @@ function Flow({
   const [addonPrices, setAddonPrices] = useState<
     { addon_id: string; size: string; fils: number }[]
   >([]);
-  const [slots, setSlots] = useState<Slot[]>([]),
-    [quote, setQuote] = useState<Quote | null>(null),
+  const [calendar, setCalendar] = useState<CalendarDay[] | null>(null),
+    // Times are stored with the request they answer, so a new day shows the
+    // loading state without clearing anything inside an effect.
+    [loadedTimes, setLoadedTimes] = useState<{
+      key: string;
+      list: TimeOption[];
+    } | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null),
     [history, setHistory] = useState<Receipt[]>([]);
   const [refresh, reload] = useState(0);
   const vehicle = vehicles.find((v) => v.id === d.vehicle),
     address = addresses.find((a) => a.id === d.address),
     service = services.find((s) => s.id === d.service);
+  const timesKey = [
+    address?.community_id,
+    service?.id,
+    vehicle?.size,
+    d.extras.join(","),
+    d.day,
+    refresh,
+  ].join("|");
+  const times = loadedTimes?.key === timesKey ? loadedTimes.list : null;
   const communityName = (id: string) => {
     const cm = communities.find((x) => x.id === id);
     return cm ? name(cm) : "";
@@ -372,36 +374,78 @@ function Flow({
         size_class: vehicle.size,
         extras: d.extras,
       };
-      Promise.all([
-        db.rpc("price_quote", args).single(),
-        d.step === "time" && address
-          ? db.rpc("slot_availability", {
-              ...args,
-              community: address.community_id,
-              day: d.day,
-            })
-          : null,
-      ])
-        .then(([q, s]) => {
-          if (!active) return;
-          setQuote(result(q) as Quote);
-          if (s) setSlots(result(s));
+      db.rpc("price_quote", args)
+        .single()
+        .then((q) => {
+          if (active) setQuote(result(q) as Quote);
         })
-        .catch((e) => {
+        .then(undefined, (e: Error) => {
+          if (active) setMsg(e.message);
+        });
+      if (d.step === "time" && address)
+        db.rpc("calendar_days", {
+          ...args,
+          community: address.community_id,
+          first_day: dubaiDay(0),
+          days: 31,
+        })
+          .then((r) => {
+            if (!active) return;
+            const list = result(r) as CalendarDay[];
+            setCalendar(list);
+            // Keep the chosen day if it still works, else the first free day.
+            const current = list.find((x) => x.day === d.day);
+            if (!current || !current.open || current.free === 0) {
+              const next = list.find((x) => x.open && x.free > 0);
+              if (next && next.day !== d.day)
+                save({ day: next.day, start: "", request: "" });
+            }
+          })
+          .then(undefined, (e: Error) => {
+            if (active) setMsg(e.message);
+          });
+    }
+    return () => {
+      active = false;
+    };
+    // save is stable enough here; it only writes the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vehicle, service, address, d.step, d.extras, db, refresh]);
+  useEffect(() => {
+    let active = true;
+    if (d.step === "time" && vehicle && service && address) {
+      const request = timesKey;
+      db.rpc("day_times", {
+        service: service.id,
+        size_class: vehicle.size,
+        extras: d.extras,
+        community: address.community_id,
+        day: d.day,
+      })
+        .then((r) => {
+          if (!active) return;
+          const list = result(r) as TimeOption[];
+          setLoadedTimes({ key: request, list });
+          // A time chosen earlier may have been taken meanwhile.
+          if (
+            d.start &&
+            !list.some((x) => x.starts_at === d.start && x.available)
+          )
+            save({ start: "", request: "" });
+        })
+        .then(undefined, (e: Error) => {
           if (active) setMsg(e.message);
         });
     }
     return () => {
       active = false;
     };
-  }, [vehicle, service, address, d.step, d.extras, d.day, db, refresh]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timesKey, d.step, db]);
   function save(patch: Partial<Draft>) {
     const next = { ...d, ...patch };
     if (user) Storage.setItemSync(key, JSON.stringify(next));
-    if (next.step !== d.step || next.day !== d.day) {
-      setSlots([]);
-      setQuote(null);
-    }
+    if (next.step !== d.step) setQuote(null);
     setDraft(next);
   }
   // Turns validation and auth errors into one short, human sentence.
@@ -782,19 +826,29 @@ function Flow({
           "تغير السعر. اختر الموعد مجدداً.",
         ),
       );
-    const receipt = result(
-      await db
-        .rpc("book_cash", {
-          request_key: d.request,
-          vehicle: d.vehicle,
-          address: d.address,
-          service: d.service,
-          extras: d.extras,
-          slot: d.slot,
-          expected_total: d.total,
-        })
-        .single(),
-    ) as Receipt;
+    const response = await db
+      .rpc("book_at", {
+        request_key: d.request,
+        vehicle: d.vehicle,
+        address: d.address,
+        service: d.service,
+        extras: d.extras,
+        start_time: d.start,
+        expected_total: d.total,
+      })
+      .single();
+    if (response.error && /just booked/i.test(response.error.message)) {
+      // Someone took this time a moment ago: go back and show fresh times.
+      save({ step: "time", start: "", request: "" });
+      reload((n) => n + 1);
+      throw Error(
+        t(
+          "Sorry, someone just booked that time. Please choose another.",
+          "عذراً، تم حجز هذا الموعد للتو. يرجى اختيار موعد آخر.",
+        ),
+      );
+    }
+    const receipt = result(response) as Receipt;
     setHistory((h) => [receipt, ...h.filter((b) => b.id !== receipt.id)]);
     save({ ...blank(), step: "confirmed", request: receipt.id });
     reload((n) => n + 1);
@@ -857,6 +911,22 @@ function Flow({
           "parking",
         )}
       </View>
+    ) : d.step === "time" ? (
+      action(
+        d.start
+          ? t("Continue", "متابعة") +
+              " · " +
+              dayLabel(d.day) +
+              ", " +
+              clock(d.start)
+          : t("Choose a time", "اختر موعداً"),
+        () => {
+          if (!d.start)
+            throw Error(t("Choose a time first.", "اختر موعداً أولاً."));
+          go("review");
+        },
+        "continue-time",
+      )
     ) : d.step === "browse" ? (
       user ? (
         action(t("Book a wash", "احجز غسيلاً"), () => go("garage"), "book")
@@ -1569,129 +1639,30 @@ function Flow({
           </>
         )}
         {d.step === "time" && (
-          <>
-            {note(t("All times are Dubai time.", "جميع المواعيد بتوقيت دبي."))}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
-            >
-              {Array.from({ length: 8 }, (_, i) => dubaiDay(i)).map((day) => {
-                const selected = d.day === day;
-                return (
-                  <Pressable
-                    key={day}
-                    testID={"day-" + day}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: selected }}
-                    accessibilityLabel={dayLabel(day)}
-                    onPress={() => save({ day, slot: "", request: "" })}
-                    style={{
-                      width: 64,
-                      height: 76,
-                      borderRadius: tokens.radius.control,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 2,
-                      backgroundColor: selected ? c.accent : c.surface,
-                      borderWidth: selected ? 0 : 1,
-                      borderColor: c.hairline,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: selected ? c.onAccent : c.secondary,
-                        fontSize: 13,
-                        fontFamily: fonts.medium,
-                      }}
-                    >
-                      {dayPart(day, "weekday")}
-                    </Text>
-                    <Text
-                      style={{
-                        color: selected ? c.onAccent : c.text,
-                        fontSize: 22,
-                        fontFamily: fonts.bold,
-                      }}
-                    >
-                      {dayPart(day, "day")}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            {section(dayLabel(d.day))}
-            {!quote && !msg && (
-              <ActivityIndicator color={c.accent} style={{ marginTop: 16 }} />
-            )}
-            {quote &&
-              !slots.length &&
-              note(
-                t(
-                  "No times left on this day. Choose another day.",
-                  "لا توجد مواعيد متاحة في هذا اليوم. اختر يوماً آخر.",
-                ),
-              )}
-            {quote && slots.length > 0 && (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                {slots.map((s) => (
-                  <Pressable
-                    key={s.id}
-                    testID={"slot-" + s.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={slotWindow(s)}
-                    onPress={() =>
-                      save({
-                        slot: s.id,
-                        start: s.starts_at,
-                        total: quote.total_fils,
-                        request:
-                          Date.now().toString(36) +
-                          "-" +
-                          Math.random().toString(36).slice(2),
-                        step: "review",
-                      })
-                    }
-                    style={({ pressed }) => ({
-                      width: "47%",
-                      flexGrow: 1,
-                      minHeight: 64,
-                      gap: 2,
-                      borderRadius: tokens.radius.control,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      borderWidth: 1,
-                      borderColor: pressed ? c.accent : c.hairline,
-                      backgroundColor: pressed ? c.selected : c.surface,
-                    })}
-                  >
-                    <Text
-                      style={{
-                        color: c.text,
-                        fontSize: 17,
-                        fontFamily: fonts.semibold,
-                      }}
-                    >
-                      {slotWindow(s)}
-                    </Text>
-                    {s.remaining !== undefined && (
-                      <Text
-                        style={{
-                          color: s.remaining <= 1 ? "#8A1F2E" : c.secondary,
-                          fontSize: 12,
-                          fontFamily: fonts.medium,
-                        }}
-                      >
-                        {s.remaining <= 1
-                          ? t("Last team available", "آخر فريق متاح")
-                          : s.remaining + t(" teams available", " فرق متاحة")}
-                      </Text>
-                    )}
-                  </Pressable>
-                ))}
-              </View>
-            )}
-          </>
+          <Calendar
+            key={d.day.slice(0, 7)}
+            c={c}
+            dark={dark}
+            ar={ar}
+            days={calendar}
+            times={times}
+            day={d.day}
+            start={d.start}
+            minutes={quote?.minutes ?? null}
+            today={dubaiDay(0)}
+            onDay={(day) => save({ day, start: "", request: "" })}
+            onTime={(start) =>
+              quote &&
+              save({
+                start,
+                total: quote.total_fils,
+                request:
+                  Date.now().toString(36) +
+                  "-" +
+                  Math.random().toString(36).slice(2),
+              })
+            }
+          />
         )}
         {d.step === "review" && (
           <>

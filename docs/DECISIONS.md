@@ -31,3 +31,13 @@ Staging carries a sample catalogue (`supabase/sample/staging-catalog.sql`): six 
 - Service areas are approximate circles in `packages/shared/src/coverage.ts`. The owner must confirm the real boundaries before launch.
 - Location permission is foreground only. No background location.
 - Risk: OpenFreeMap is a donation-funded public service. If it ever becomes unreliable, the same code can point at a paid tile host or a self-hosted copy by changing one URL.
+
+## Booking calendar and live availability
+
+- Opening hours live in `opening_hours` (Dubai time): Saturday to Thursday 08:00–22:00, Friday closed. Holidays go in `closed_days`.
+- Customers pick a start time every 30 minutes (`app_config.slot_minutes`). A wash must finish by closing time.
+- A time is booked when every team in the zone (`zones.teams`, default 1) is busy for the whole wash plus 15 minutes travel (`travel_minutes`). Availability is always computed from real bookings, not stored counters.
+- Same-day bookings need 60 minutes notice (`lead_minutes`); bookings open 30 days ahead (`booking_days`).
+- `book_at` locks the zone and re-checks the time, so two customers can never take the same team. If a time was just taken, the app explains and shows fresh times.
+- Booked times stay visible (struck through) so customers understand why; tapping one explains it. Closed and full days are shown but can't be chosen.
+- The old `slots` table and `book_cash` remain for compatibility; new bookings no longer use slots.
