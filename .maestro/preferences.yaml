@@ -1,0 +1,23 @@
+appId: ae.baywash.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: language-en
+- assertVisible: Preferences
+- tapOn:
+    id: theme-dark
+- tapOn:
+    id: language-ar
+- assertVisible: التفضيلات
+- stopApp
+- launchApp
+- assertVisible: التفضيلات
+- assertVisible:
+    id: theme-dark
+    checked: true
+- tapOn:
+    id: language-en
+- tapOn:
+    id: theme-system
+- assertVisible: Preferences

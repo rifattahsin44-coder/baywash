@@ -1,0 +1,5 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`icon.png launcher artwork snapshot 1`] = `"c6b68c78ec51bf5d55ebe4ab5c2da9a22b4a150bc84beaaf1a139f44fd219063"`;
+
+exports[`mark.png launcher artwork snapshot 1`] = `"3f2541abe04a20dc4eb5b452f15432257c575cab72de709674affee96fb92586"`;

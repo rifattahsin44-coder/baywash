@@ -1,0 +1,43 @@
+appId: ae.baywash.mobile
+---
+- launchApp
+- tapOn:
+    id: language-en
+- tapOn:
+    id: theme-light
+- scrollUntilVisible:
+    element: "Component gallery"
+- tapOn: "Component gallery"
+- assertVisible: "Back to preferences"
+- takeScreenshot: gallery-en-light
+- tapOn: "Back to preferences"
+- tapOn:
+    id: language-en
+- tapOn:
+    id: theme-dark
+- scrollUntilVisible:
+    element: "Component gallery"
+- tapOn: "Component gallery"
+- assertVisible: "Back to preferences"
+- takeScreenshot: gallery-en-dark
+- tapOn: "Back to preferences"
+- tapOn:
+    id: language-ar
+- tapOn:
+    id: theme-light
+- scrollUntilVisible:
+    element: "معرض المكونات"
+- tapOn: "معرض المكونات"
+- assertVisible: "العودة إلى التفضيلات"
+- takeScreenshot: gallery-ar-light
+- tapOn: "العودة إلى التفضيلات"
+- tapOn:
+    id: language-ar
+- tapOn:
+    id: theme-dark
+- scrollUntilVisible:
+    element: "معرض المكونات"
+- tapOn: "معرض المكونات"
+- assertVisible: "العودة إلى التفضيلات"
+- takeScreenshot: gallery-ar-dark
+- tapOn: "العودة إلى التفضيلات"

@@ -1,0 +1,9 @@
+legacy-web
+node_modules
+.expo
+coverage
+pnpm-lock.yaml
+supabase/.temp
+android
+ios
+dist

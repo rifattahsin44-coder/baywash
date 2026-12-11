@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+/* Design tokens. Change colours or fonts here and the whole site updates. */
+@theme {
+  --color-navy: #0e1a2b;
+  --color-navy-soft: #17283d;
+  --color-teal: #0f9d93;
+  --color-teal-dark: #0b7d75;
+  --color-teal-tint: #e3f4f2;
+  --color-mist: #f3f5f7;
+  --color-line: #e2e6ea;
+  --color-muted: #4a586a;
+
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+body {
+  background: #ffffff;
+  color: var(--color-navy);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 3px;
+}
+
+/* The hero's slip fades in once on load. This is the only entrance animation on the site. */
+@keyframes slip-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.slip-in { animation: slip-in 600ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .slip-in { animation: none; }
+}
