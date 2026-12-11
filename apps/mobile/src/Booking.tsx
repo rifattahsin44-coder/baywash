@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import Animated, { ReduceMotion, ZoomIn } from "react-native-reanimated";
-import { ParkingMap, mapsAvailable } from "./ParkingMap";
+import { ParkingMap, prefetchMapStyle } from "./ParkingMap";
 import {
+  BackHandler,
   KeyboardAvoidingView,
   ScrollView,
   Text,
@@ -302,7 +303,6 @@ function Flow({
   const [focus, setFocus] = useState("");
   const [adding, setAdding] = useState(false),
     [addingParking, setAddingParking] = useState(false),
-    [showCoords, setShowCoords] = useState(false),
     [pinning, setPinning] = useState(false);
   const [services, setServices] = useState<Service[]>([]),
     [addons, setAddons] = useState<Addon[]>([]),
@@ -571,6 +571,20 @@ function Flow({
   );
   const val = (id: string) => (fields[id] ?? "").trim();
   const go = (step: Step) => save({ step });
+  // Get the map ready while the customer is still on the parking form.
+  useEffect(() => {
+    if (d.step === "location") void prefetchMapStyle();
+  }, [d.step]);
+  // Android back button: step back through booking instead of leaving the app.
+  useEffect(() => {
+    if (pinning) return; // the map screen handles its own back press
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (d.step === "browse") close();
+      else go(previous[d.step as Exclude<Step, "browse">]);
+      return true;
+    });
+    return () => sub.remove();
+  });
   const title = {
     browse: t("Wash services", "خدمات الغسيل"),
     garage: t("Your garage", "سياراتك"),
@@ -1411,7 +1425,7 @@ function Flow({
                     ),
                   },
                 )}
-                {mapsAvailable && (
+                {
                   <Pressable
                     testID="open-map"
                     accessibilityRole="button"
@@ -1496,33 +1510,7 @@ function Flow({
                       {ar ? "‹" : "›"}
                     </Text>
                   </Pressable>
-                )}
-                {!mapsAvailable &&
-                  action(
-                    showCoords
-                      ? t("Hide map coordinates", "إخفاء الإحداثيات")
-                      : t(
-                          "Add map coordinates (optional)",
-                          "أضف إحداثيات (اختياري)",
-                        ),
-                    () => setShowCoords((v) => !v),
-                    "toggle-coordinates",
-                    "ghost",
-                  )}
-                {!mapsAvailable && showCoords && (
-                  <View style={{ flexDirection: "row", gap: 12 }}>
-                    <View style={{ flex: 1 }}>
-                      {field("lat", t("Latitude", "خط العرض"), false, {
-                        keyboard: "number-pad",
-                      })}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      {field("lng", t("Longitude", "خط الطول"), false, {
-                        keyboard: "number-pad",
-                      })}
-                    </View>
-                  </View>
-                )}
+                }
                 {action(
                   t("Save parking", "حفظ الموقف"),
                   async () => {

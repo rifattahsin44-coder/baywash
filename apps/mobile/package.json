@@ -13,6 +13,7 @@
     "@baywash/ui": "workspace:*",
     "@expo-google-fonts/outfit": "0.4.3",
     "@expo/ui": "58.1.1",
+    "@maplibre/maplibre-react-native": "11.5.2",
     "@react-native-google-signin/google-signin": "17.0.0",
     "@sentry/react-native": "8.28.1",
     "@supabase/supabase-js": "2.120.0",
@@ -35,7 +36,6 @@
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
     "react-native-gesture-handler": "3.3.0",
-    "react-native-maps": "1.29.11",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "4.31.0",
@@ -43,6 +43,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@react-native/metro-config": "0.88.2"
+    "@react-native/metro-config": "0.88.2",
+    "@types/geojson": "^7946.0.16"
   }
 }

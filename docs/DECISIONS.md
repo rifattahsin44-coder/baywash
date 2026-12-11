@@ -20,11 +20,14 @@ Google sign-in is native: the Android account picker returns an ID token that Su
 
 Staging carries a sample catalogue (`supabase/sample/staging-catalog.sql`): six packages, twelve add-ons priced per vehicle size, and three 4-hour service windows a day. The prices are placeholders until the owner sets real ones. Windows are 4 hours because the server only offers a window that fits the whole job, and the longest package with add-ons runs about 3.5 hours.
 
-## Parking map (Google Maps, full screen)
+## Parking map (free OpenStreetMap map, full screen)
 
-- The map gets its own full-screen step. It is never placed inside a scroll view, which caused the gesture and scroll conflicts.
-- A fixed centre pin (the map moves under it) replaces tap-to-drop markers. It is easier to aim with a thumb and never fights scrolling.
-- The map style is set in code, not with a cloud map ID, because Google charges $0 for mobile map loads without a map ID.
+- Google Maps was dropped: Google asked the owner for a $30 prepayment to open billing, which the owner declined.
+- The map uses MapLibre with OpenFreeMap's public "Positron" style. It needs no API key, account or card, and has no usage fees. Map data is OpenStreetMap; the attribution stays visible.
+- The base style is downloaded once per session and recoloured in brand colours (`packages/shared/src/mapStyle.ts`). If that fails, the plain base map is used. With no internet the screen says so and the typed form still works.
+- The map gets its own full-screen step and is never inside a scroll view, which caused the old gesture and scroll conflicts.
+- A fixed centre pin (the map moves under it) replaces tap-to-drop markers. The current service area is outlined, with a light haptic tick on entering or leaving one. The style download starts early, on the parking form.
+- Android back closes the map, and in booking steps back instead of leaving the app.
 - Service areas are approximate circles in `packages/shared/src/coverage.ts`. The owner must confirm the real boundaries before launch.
-- Location permission is foreground only ("while using the app"). No background location.
-- Without `EXPO_PUBLIC_ANDROID_MAPS_KEY`, Android hides the map and keeps the manual form.
+- Location permission is foreground only. No background location.
+- Risk: OpenFreeMap is a donation-funded public service. If it ever becomes unreliable, the same code can point at a paid tile host or a self-hosted copy by changing one URL.

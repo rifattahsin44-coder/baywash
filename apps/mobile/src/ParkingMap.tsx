@@ -1,10 +1,22 @@
-import { useState } from "react";
-import { Platform, Pressable, ScrollView, Text, View } from "react-native";
-import MapView, {
-  Circle,
-  PROVIDER_GOOGLE,
-  type Region,
-} from "react-native-maps";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  BackHandler,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+import {
+  Camera,
+  GeoJSONSource,
+  Layer,
+  Map as MapLibreMap,
+  type CameraRef,
+  type LngLat,
+  type StyleSpecification,
+} from "@maplibre/maplibre-react-native";
+import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import Animated, {
   useAnimatedStyle,
@@ -13,28 +25,53 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import {
+  baseStyleUrl,
+  brandStyle,
+  circleRing,
   coverageAreas,
   coveringArea,
   dubaiCenter,
   type LatLng,
 } from "@baywash/shared";
 import { Button, brandColors, fonts, tokens, type Palette } from "@baywash/ui";
-import { mapStyle } from "./mapStyle";
 
-/** True when this build can draw Google Maps (Android needs an API key). */
-export const mapsAvailable =
-  Platform.OS === "ios" || !!process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY;
+const lngLat = (p: LatLng): LngLat => [p.longitude, p.latitude];
+const overviewZoom = 10.2;
+const closeZoom = 15.5;
+// West, south, east, north: Dubai plus a margin, so nobody gets lost at sea.
+const dubaiBounds: [number, number, number, number] = [
+  54.85, 24.75, 55.65, 25.45,
+];
 
-const dubai: Region = {
-  ...dubaiCenter,
-  latitudeDelta: 0.32,
-  longitudeDelta: 0.32,
+// Downloaded once per app session and reused, so the map opens instantly
+// the second time. Booking starts this early (see prefetchMapStyle).
+let styleCache: StyleSpecification | null = null;
+let styleRequest: Promise<StyleSpecification | string> | null = null;
+
+export function prefetchMapStyle() {
+  styleRequest ??= fetch(baseStyleUrl)
+    .then((r) => (r.ok ? r.json() : Promise.reject(Error(String(r.status)))))
+    .then((json: StyleSpecification) => (styleCache = brandStyle(json)))
+    .catch(() => {
+      // Try again next time; meanwhile use the plain base map.
+      styleRequest = null;
+      return baseStyleUrl;
+    });
+  return styleRequest;
+}
+
+const areasGeoJSON: GeoJSON.FeatureCollection = {
+  type: "FeatureCollection",
+  features: coverageAreas.map((a) => ({
+    type: "Feature",
+    id: a.id,
+    properties: { id: a.id },
+    geometry: {
+      type: "Polygon",
+      coordinates: [circleRing(a.longitude, a.latitude, a.radiusKm)],
+    },
+  })),
 };
-const close = (point: LatLng): Region => ({
-  ...point,
-  latitudeDelta: 0.012,
-  longitudeDelta: 0.012,
-});
 
 /**
  * Full-screen pin picker. The pin stays in the middle and the customer moves
@@ -57,7 +94,13 @@ export function ParkingMap({
 }) {
   const t = (en: string, arabic: string) => (ar ? arabic : en);
   // Held in state, not a ref, so render code never reads a ref.
-  const [mapView, setMapView] = useState<MapView | null>(null);
+  const [camera, setCamera] = useState<CameraRef | null>(null);
+  const [style, setStyle] = useState<StyleSpecification | string | null>(
+    styleCache,
+  );
+  const [failed, setFailed] = useState(false);
+  const fly = (p: LatLng, duration = 650) =>
+    camera?.flyTo({ center: lngLat(p), zoom: closeZoom, duration });
   const [center, setCenter] = useState<LatLng>(initial ?? dubaiCenter);
   const [locating, setLocating] = useState(false);
   const [note, setNote] = useState("");
@@ -72,6 +115,31 @@ export function ParkingMap({
     opacity: 0.35 - lift.value / 40,
     transform: [{ scale: 1 - lift.value / 30 }],
   }));
+
+  useEffect(() => {
+    if (styleCache) return;
+    let active = true;
+    void prefetchMapStyle().then((loaded) => active && setStyle(loaded));
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      back();
+      return true;
+    });
+    return () => sub.remove();
+  }, [back]);
+  const initialView = useMemo(
+    () =>
+      initial
+        ? { center: lngLat(initial), zoom: closeZoom }
+        : { center: lngLat(dubaiCenter), zoom: overviewZoom },
+    // Only the first value matters; the camera owns the view afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   async function locate() {
     setNote("");
@@ -90,7 +158,7 @@ export function ParkingMap({
       const here = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      mapView?.animateToRegion(close(here.coords), 600);
+      fly(here.coords, 800);
     } catch {
       setNote(
         t(
@@ -137,50 +205,107 @@ export function ParkingMap({
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <View style={{ flex: 1 }}>
-        <MapView
-          ref={setMapView}
-          testID="parking-map"
-          provider={PROVIDER_GOOGLE}
-          style={{ flex: 1 }}
-          initialRegion={initial ? close(initial) : dubai}
-          customMapStyle={mapStyle}
-          onRegionChange={() => {
-            lift.value = withTiming(14, { duration: 120 });
-          }}
-          onRegionChangeComplete={(region) => {
-            lift.value = withSpring(0, { damping: 12, stiffness: 180 });
-            setCenter({
-              latitude: region.latitude,
-              longitude: region.longitude,
-            });
-          }}
-          showsUserLocation={false}
-          showsMyLocationButton={false}
-          showsCompass={false}
-          showsBuildings
-          showsIndoors={false}
-          showsTraffic={false}
-          toolbarEnabled={false}
-          rotateEnabled={false}
-          pitchEnabled={false}
-          moveOnMarkerPress={false}
-          minZoomLevel={9}
-          maxZoomLevel={19}
-          loadingEnabled
-          loadingBackgroundColor={c.surface}
-          loadingIndicatorColor={c.accent}
-        >
-          {coverageAreas.map((a) => (
-            <Circle
-              key={a.id}
-              center={a}
-              radius={a.radiusKm * 1000}
-              strokeWidth={1.5}
-              strokeColor={brandColors.tidal + "AA"}
-              fillColor={brandColors.tidal + "1F"}
+        {style ? (
+          <MapLibreMap
+            testID="parking-map"
+            style={{ flex: 1 }}
+            mapStyle={style}
+            touchRotate={false}
+            touchPitch={false}
+            compass={false}
+            logo={false}
+            attribution
+            attributionPosition={{ bottom: 28, left: 12 }}
+            onDidFailLoadingMap={() => setFailed(true)}
+            onDidFinishLoadingMap={() => setFailed(false)}
+            onRegionIsChanging={() => {
+              lift.value = withTiming(14, { duration: 120 });
+            }}
+            onRegionDidChange={(event) => {
+              lift.value = withSpring(0, { damping: 12, stiffness: 180 });
+              const [longitude, latitude] = event.nativeEvent.center;
+              const next = { latitude, longitude };
+              // A soft tick when the pin moves into or out of a service area.
+              if (coveringArea(next)?.id !== area?.id)
+                void Haptics.selectionAsync().catch(() => undefined);
+              setCenter(next);
+            }}
+          >
+            <Camera
+              ref={setCamera}
+              initialViewState={initialView}
+              minZoom={9}
+              maxZoom={19}
+              maxBounds={dubaiBounds}
             />
-          ))}
-        </MapView>
+            <GeoJSONSource id="areas" data={areasGeoJSON}>
+              <Layer
+                type="fill"
+                id="areas-fill"
+                source="areas"
+                paint={{
+                  "fill-color": brandColors.tidal,
+                  "fill-opacity": 0.12,
+                }}
+              />
+              <Layer
+                type="line"
+                id="areas-line"
+                source="areas"
+                paint={{
+                  "line-color": brandColors.tidal,
+                  "line-width": 1.5,
+                  "line-opacity": 0.7,
+                }}
+              />
+              <Layer
+                type="line"
+                id="areas-current"
+                source="areas"
+                filter={["==", ["get", "id"], area?.id ?? ""]}
+                paint={{
+                  "line-color": brandColors.petrol,
+                  "line-width": 3,
+                }}
+              />
+            </GeoJSONSource>
+          </MapLibreMap>
+        ) : (
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: c.surface,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <ActivityIndicator color={c.accent} />
+          </View>
+        )}
+        {failed ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              bottom: 84,
+              start: 16,
+              end: 84,
+              padding: 12,
+              borderRadius: 14,
+              backgroundColor: c.background,
+            }}
+          >
+            <Text
+              accessibilityRole="alert"
+              style={{ color: c.text, fontSize: 14, fontFamily: fonts.regular }}
+            >
+              {t(
+                "The map needs internet. You can still type your building and bay.",
+                "الخريطة تحتاج إلى الإنترنت. يمكنك كتابة المبنى والموقف.",
+              )}
+            </Text>
+          </View>
+        ) : null}
 
         {/* Fixed centre pin with a ground shadow. */}
         <View
@@ -209,7 +334,7 @@ export function ParkingMap({
             ]}
           />
           <Animated.View
-            style={[{ alignItems: "center", marginBottom: 46 }, pinStyle]}
+            style={[{ alignItems: "center", marginBottom: 54 }, pinStyle]}
           >
             <View
               style={{
@@ -291,7 +416,7 @@ export function ParkingMap({
             {coverageAreas.map((a) =>
               chip(
                 communityName(a.id) || a.id,
-                () => mapView?.animateToRegion(close(a), 650),
+                () => fly(a),
                 "jump-" + a.id,
                 area?.id === a.id,
               ),
