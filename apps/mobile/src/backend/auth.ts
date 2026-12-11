@@ -9,9 +9,16 @@ const settings = z.object({
   key: z.string().startsWith("sb_publishable_"),
 });
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/);
-/** Public OAuth client ID of the Google "Web application" client. Not a secret. */
+/**
+ * Public OAuth client ID of the Google "Web application" client used by
+ * Supabase. It is not a secret. Staging's ID is the default; a build can
+ * override it with EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.
+ */
+const stagingGoogleWebClientId =
+  "335969442413-elkofp89qh0hr1kbbdpr8goh8lhlikrf.apps.googleusercontent.com";
 export const googleWebClientId =
-  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || "";
+  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ||
+  stagingGoogleWebClientId;
 
 export function createBackend(storage: SupportedStorage) {
   const { url, key } = settings.parse({
