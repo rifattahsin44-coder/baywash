@@ -9,3 +9,5 @@
 
 Sources: [Expo SDK compatibility](https://docs.expo.dev/versions/latest/), [Expo localization](https://docs.expo.dev/guides/localization/), [Expo SQLite](https://docs.expo.dev/versions/latest/sdk/sqlite/), [Sentry integration](https://docs.expo.dev/guides/using-sentry/).
 The Phase 1 mark pairs a water drop with parking-bay corners. Gallery examples use local state and inherit the language and appearance chosen in Preferences.
+
+Phase 2 uses integer AED fils with tax included in displayed prices. Sedan sample rates follow the starter, and other sizes and add-ons are sample values. An omitted size price means the service is unavailable. Availability uses explicit capacity windows and Dubai-local dates. The database is authoritative for pricing.

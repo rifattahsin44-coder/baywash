@@ -1,0 +1,143 @@
+appId: ae.baywash.mobile
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "language-en"
+- tapOn: "Browse wash services"
+- scrollUntilVisible:
+    element:
+      id: "email-auth"
+    direction: DOWN
+- tapOn:
+    id: "email-auth"
+- scrollUntilVisible:
+    element:
+      id: "email"
+    direction: DOWN
+- tapOn:
+    id: "email"
+- inputText: "${BOOKING_EMAIL}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "password"
+    direction: DOWN
+- tapOn:
+    id: "password"
+- inputText: "${BOOKING_PASSWORD}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "sign-in"
+    direction: DOWN
+- tapOn:
+    id: "sign-in"
+- scrollUntilVisible:
+    element:
+      id: "book"
+    direction: DOWN
+- tapOn:
+    id: "book"
+- scrollUntilVisible:
+    element:
+      id: "make"
+    direction: DOWN
+- tapOn:
+    id: "make"
+- inputText: "Toyota"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "model"
+    direction: DOWN
+- tapOn:
+    id: "model"
+- inputText: "Corolla"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "plate"
+    direction: DOWN
+- tapOn:
+    id: "plate"
+- inputText: "E2E123"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "size-sedan"
+    direction: DOWN
+- tapOn:
+    id: "size-sedan"
+- scrollUntilVisible:
+    element:
+      id: "save-vehicle"
+    direction: DOWN
+- tapOn:
+    id: "save-vehicle"
+- scrollUntilVisible:
+    element:
+      id: "service-basic"
+    direction: DOWN
+- tapOn:
+    id: "service-basic"
+- scrollUntilVisible:
+    element:
+      id: "parking"
+    direction: DOWN
+- tapOn:
+    id: "parking"
+- scrollUntilVisible:
+    element:
+      id: "community-marina"
+    direction: DOWN
+- tapOn:
+    id: "community-marina"
+- scrollUntilVisible:
+    element:
+      id: "building"
+    direction: DOWN
+- tapOn:
+    id: "building"
+- inputText: "Test Tower"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "bay"
+    direction: DOWN
+- tapOn:
+    id: "bay"
+- inputText: "B12"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "save-parking"
+    direction: DOWN
+- tapOn:
+    id: "save-parking"
+- scrollUntilVisible:
+    element:
+      id: "slot-.*"
+    direction: DOWN
+- tapOn:
+    id: "slot-.*"
+- assertVisible: "Review booking"
+- stopApp
+- launchApp
+- tapOn: "Browse wash services"
+- assertVisible: "Review booking"
+- scrollUntilVisible:
+    element:
+      id: "confirm-cash"
+    direction: DOWN
+- tapOn:
+    id: "confirm-cash"
+- assertVisible: "Booking confirmed"
+- scrollUntilVisible:
+    element:
+      id: "view-history"
+    direction: DOWN
+- tapOn:
+    id: "view-history"
+- assertVisible: "Your bookings"
+- assertVisible: ".*Basic Wash.*"

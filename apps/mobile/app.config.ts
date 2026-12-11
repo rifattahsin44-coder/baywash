@@ -30,6 +30,10 @@ const config: ExpoConfig = {
     ],
     ["expo-localization", { supportedLocales: ["en", "ar"] }],
     "expo-sqlite",
+    [
+      "react-native-maps",
+      { androidGoogleMapsApiKey: process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY },
+    ],
     ...(process.env.EXPO_PUBLIC_SENTRY_DSN
       ? ["@sentry/react-native/expo"]
       : []),

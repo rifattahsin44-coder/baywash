@@ -22,6 +22,7 @@ import { brand } from "../brand.config";
 import { i18n } from "@/translations";
 
 import { Gallery } from "../src/Gallery";
+import { Booking } from "../src/Booking";
 const key = "preferences.v1";
 function load() {
   const device = getLocales()[0]?.languageCode ?? null;
@@ -42,6 +43,7 @@ export default function PreferencesScreen() {
     ReturnType<typeof load> | { preferences: Preferences; error: "writeError" }
   >(load);
   const [gallery, setGallery] = useState(false);
+  const [booking, setBooking] = useState(false);
   const [pending, setPending] = useState<Preferences | null>(null);
   const { preferences, error } = state;
   const dark = isDark(preferences.theme, useColorScheme());
@@ -58,6 +60,8 @@ export default function PreferencesScreen() {
       setState({ preferences, error: "writeError" });
     }
   }
+  if (booking)
+    return <Booking dark={dark} ar={rtl} close={() => setBooking(false)} />;
   if (__DEV__ && gallery)
     return (
       <Gallery
@@ -91,6 +95,12 @@ export default function PreferencesScreen() {
         >
           {t("title")}
         </Text>
+        <Theme.Provider value={dark ? "dark" : "light"}>
+          <Button
+            label={rtl ? "تصفح خدمات الغسيل" : "Browse wash services"}
+            onPress={() => setBooking(true)}
+          />
+        </Theme.Provider>
         {(["language", "theme"] as const).map((group) => (
           <View key={group} style={{ gap: 8 }}>
             <Text

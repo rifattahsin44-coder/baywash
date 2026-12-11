@@ -16,6 +16,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm format
       - run: pnpm test
+      - run: node scripts/test-core.mjs
+      - run: npx --yes deno@2.9.9 test --no-lock --node-modules-dir=manual supabase/functions/_shared/catalog_test.ts
       - run: pnpm --dir apps/mobile exec expo export --platform all
       - run: pnpm exec supabase start
       - run: pnpm test:db
