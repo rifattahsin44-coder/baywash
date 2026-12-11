@@ -1,10 +1,18 @@
 import { createClient, type SupportedStorage } from "@supabase/supabase-js";
+import {
+  GoogleSignin,
+  isCancelledResponse,
+} from "@react-native-google-signin/google-signin";
 import { z } from "zod";
 const settings = z.object({
   url: z.url(),
   key: z.string().startsWith("sb_publishable_"),
 });
 const phone = z.string().regex(/^\+[1-9]\d{7,14}$/);
+/** Public OAuth client ID of the Google "Web application" client. Not a secret. */
+export const googleWebClientId =
+  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || "";
+
 export function createBackend(storage: SupportedStorage) {
   const { url, key } = settings.parse({
     url: process.env.EXPO_PUBLIC_SUPABASE_URL,
@@ -52,5 +60,23 @@ export function createBackend(storage: SupportedStorage) {
       client.auth.signInWithIdToken({ provider: "apple", token, nonce }),
     signInWithGoogle: (token: string, nonce?: string) =>
       client.auth.signInWithIdToken({ provider: "google", token, nonce }),
+    /** One tap: pick a Google account on the phone, then open a Supabase session. */
+    async continueWithGoogle() {
+      if (!googleWebClientId) throw new Error("google-not-configured");
+      GoogleSignin.configure({ webClientId: googleWebClientId });
+      await GoogleSignin.hasPlayServices({
+        showPlayServicesUpdateDialog: true,
+      });
+      const response = await GoogleSignin.signIn();
+      if (isCancelledResponse(response)) return { cancelled: true as const };
+      const token = response.data.idToken;
+      if (!token) throw new Error("google-no-token");
+      const result = await client.auth.signInWithIdToken({
+        provider: "google",
+        token,
+      });
+      if (result.error) throw result.error;
+      return { cancelled: false as const };
+    },
   };
 }

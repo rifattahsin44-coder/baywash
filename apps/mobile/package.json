@@ -13,6 +13,7 @@
     "@baywash/ui": "workspace:*",
     "@expo-google-fonts/outfit": "0.4.3",
     "@expo/ui": "58.1.1",
+    "@react-native-google-signin/google-signin": "17.0.0",
     "@sentry/react-native": "8.28.1",
     "@supabase/supabase-js": "2.120.0",
     "expo": "58.1.2",

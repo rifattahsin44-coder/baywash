@@ -115,8 +115,11 @@ export function Button({
         disabled: !!disabled || !!loading,
         busy: !!loading,
       }}
-      disabled={disabled || loading}
-      onPress={onPress}
+      // Only a truly disabled button gives up focus. Disabling it while it
+      // shows a spinner made Android move focus to the top of the screen,
+      // which scrolled long forms back up.
+      disabled={disabled}
+      onPress={loading ? undefined : onPress}
       android_ripple={{ color: "#FFFFFF33", borderless: false }}
       style={({ pressed }) => ({
         minHeight: tokens.control.height,

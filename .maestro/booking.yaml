@@ -12,12 +12,8 @@ appId: ae.baywash.mobile
     id: "browse-washes"
 - tapOn:
     id: "start-sign-in"
-- scrollUntilVisible:
-    element:
-      id: "email-auth"
-    direction: DOWN
 - tapOn:
-    id: "email-auth"
+    id: "auth-login"
 - scrollUntilVisible:
     element:
       id: "email"

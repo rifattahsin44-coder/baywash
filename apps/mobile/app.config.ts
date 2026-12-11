@@ -36,6 +36,15 @@ const config: ExpoConfig = {
       "react-native-maps",
       { androidGoogleMapsApiKey: process.env.EXPO_PUBLIC_ANDROID_MAPS_KEY },
     ],
+    // Google sign-in needs no Android plugin; iOS needs the reversed client ID.
+    ...(process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME
+      ? [
+          [
+            "@react-native-google-signin/google-signin",
+            { iosUrlScheme: process.env.EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME },
+          ] as [string, Record<string, string>],
+        ]
+      : []),
     ...(process.env.EXPO_PUBLIC_SENTRY_DSN
       ? ["@sentry/react-native/expo"]
       : []),
