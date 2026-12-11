@@ -1,5 +1,9 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`icon.png launcher artwork snapshot 1`] = `"c6b68c78ec51bf5d55ebe4ab5c2da9a22b4a150bc84beaaf1a139f44fd219063"`;
+exports[`adaptive-icon.png launcher artwork snapshot 1`] = `"c9e1a111b5c4658c68e4671740e712b9215b3ec7f72ae38e7ea67bfcc1d67788"`;
 
-exports[`mark.png launcher artwork snapshot 1`] = `"3f2541abe04a20dc4eb5b452f15432257c575cab72de709674affee96fb92586"`;
+exports[`adaptive-monochrome.png launcher artwork snapshot 1`] = `"c9e1a111b5c4658c68e4671740e712b9215b3ec7f72ae38e7ea67bfcc1d67788"`;
+
+exports[`icon.png launcher artwork snapshot 1`] = `"e69b518a71b0e8473114acb94c283ceaff19453eac38efb4df0cd6915c4b2370"`;
+
+exports[`splash-icon.png launcher artwork snapshot 1`] = `"45c951e39b3779c0d96255861e9a13b7f0851ed91958efbec138f554f91c3734"`;

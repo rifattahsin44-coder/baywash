@@ -19,7 +19,12 @@ test.each(Object.entries(palettes))("%s readable foregrounds", (name, p) => {
       expect((pair[0] + 0.05) / (pair[1] + 0.05)).toBeGreaterThanOrEqual(4.5);
     }
 });
-test.each(["icon.png", "mark.png"])("%s launcher artwork snapshot", (file) => {
+test.each([
+  "icon.png",
+  "adaptive-icon.png",
+  "adaptive-monochrome.png",
+  "splash-icon.png",
+])("%s launcher artwork snapshot", (file) => {
   const bytes = fs.readFileSync(path.resolve("apps/mobile/assets", file));
   expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([
     1024, 1024,

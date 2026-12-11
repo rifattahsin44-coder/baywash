@@ -14,8 +14,9 @@ const config: ExpoConfig = {
   android: {
     package: brand.identifier,
     adaptiveIcon: {
-      foregroundImage: "./assets/mark.png",
-      backgroundColor: "#0e1a2b",
+      foregroundImage: "./assets/adaptive-icon.png",
+      monochromeImage: "./assets/adaptive-monochrome.png",
+      backgroundColor: "#005F60",
     },
   },
   plugins: [
@@ -23,9 +24,9 @@ const config: ExpoConfig = {
     [
       "expo-splash-screen",
       {
-        image: "./assets/mark.png",
-        imageWidth: 160,
-        backgroundColor: "#0e1a2b",
+        image: "./assets/splash-icon.png",
+        imageWidth: 120,
+        backgroundColor: "#FFFFFF",
       },
     ],
     ["expo-localization", { supportedLocales: ["en", "ar"] }],
