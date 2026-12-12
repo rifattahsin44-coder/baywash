@@ -12,6 +12,7 @@ try {
     "supabase/migrations/20261212000100_core.sql",
     "supabase/migrations/20261212000200_booking.sql",
     "supabase/migrations/20261212000300_schedule.sql",
+    "supabase/migrations/20261212000400_catalogue.sql",
     "supabase/seed.sql",
     "supabase/seed.sql",
   ])
@@ -231,6 +232,54 @@ try {
   await check(
     "not exists(select from public.bookings where zone_id is null or ends_at is null)",
     "every booking has a zone and end time",
+  );
+
+  // ---- Launch catalogue ----
+  await db.exec("reset role");
+  for (let i = 0; i < 2; i++)
+    await db.exec(
+      await readFile("supabase/sample/baywash-catalogue.sql", "utf8"),
+    );
+  await db.exec("set role anon");
+  await check(
+    "(select count(*)=3 from public.services where active) and (select count(*)=6 from public.addons where active)",
+    "catalogue loads twice: 3 packages, 6 add-ons",
+  );
+  await check(
+    "(select array_agg(id order by sort)=array['exterior','cabin','wash-protect'] from public.services where active)",
+    "packages in display order",
+  );
+  await check(
+    "(select (total_fils,net_fils,vat_fils,minutes)=(6900,6571,329,35) from public.price_quote('exterior','sedan'))",
+    "Signature Exterior sedan AED 69 incl. VAT",
+  );
+  await check(
+    "(select (total_fils,minutes)=(28800,125) from public.price_quote('wash-protect','sedan',array['leather']))",
+    "Wash & Protect plus leather",
+  );
+  await check(
+    "not exists(select from public.price_quote('wash-protect','sedan',array['wax']))",
+    "included wax can't be charged again",
+  );
+  await check(
+    "(select total_fils=21800 from public.price_quote('exterior','suv',array['wax','tyre-finish','glass-repel']))",
+    "exterior SUV with three add-ons",
+  );
+  await check(
+    "(select total_fils=7400 from public.price_quote('exterior','bike',array['wax']))",
+    "motorbike exterior with wax",
+  );
+  await check(
+    "not exists(select from public.price_quote('cabin','bike')) and not exists(select from public.price_quote('exterior','bike',array['leather']))",
+    "cabin services not offered for motorbikes",
+  );
+  await check(
+    "not exists(select from public.price_quote('basic','sedan'))",
+    "old packages switched off",
+  );
+  await check(
+    "(select array_agg(addon_id order by addon_id)=array['tyre-finish','wax'] from public.service_included_addons where service_id='wash-protect')",
+    "Wash & Protect includes wax and tyre finish",
   );
 } finally {
   await db.close();

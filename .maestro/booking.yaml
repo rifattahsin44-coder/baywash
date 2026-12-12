@@ -62,10 +62,10 @@ appId: ae.baywash.mobile
     id: "save-vehicle"
 - scrollUntilVisible:
     element:
-      id: "service-basic"
+      id: "service-exterior"
     direction: DOWN
 - tapOn:
-    id: "service-basic"
+    id: "service-exterior"
 - scrollUntilVisible:
     element:
       id: "parking"

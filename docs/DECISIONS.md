@@ -48,3 +48,18 @@ Staging carries a sample catalogue (`supabase/sample/staging-catalog.sql`): six 
 - Starting a drag blurs the focused text box: Android otherwise keeps scrolling back to it on every layout change (worst with a hardware keyboard, as on emulators).
 - No sideways scrollers inside vertical pages (emirate chips wrap).
 - Booking keeps the last loaded data per account in memory and shows skeletons until the first load, so screens never flash "empty".
+
+## Launch catalogue and pricing (AED, VAT included)
+
+| Package                  | Sedan | SUV | Large SUV | Bike | Time       |
+| ------------------------ | ----- | --- | --------- | ---- | ---------- |
+| Signature Exterior       | 69    | 85  | 99        | 45   | 35 min     |
+| Cabin Refresh            | 79    | 95  | 115       | –    | 40 min     |
+| Signature Wash & Protect | 159   | 189 | 219       | –    | 1 h 35 min |
+
+Add-ons: Protective Wax 39/49/59 (bike 29), Satin Tyre Finish 15/15/20 (bike 10), Pet Hair Removal 79/89/99, Spot Stain Treatment 49 per area, Leather Clean & Condition 129/149/169, Glass Rain Repellent 59/69/79 (windscreen and front side windows).
+
+- Wash & Protect includes wax and tyre finish; they show as "Included" and `price_quote` refuses them as extras.
+- Prices benchmarked in December 2026 against Washii (Premium Care AED 130/156; leather conditioning 150; spot treatment 49) and Apex Core (pet hair 99). BayWash sits slightly above on the full package because it includes hand-applied wax.
+- Specialist work (polishing, ceramic, extraction, headlights, engine bay, odour) is listed as "Detailing studio, coming soon" until there is equipment and an assessment flow.
+- The owner can change any price in the `service_prices` and `addon_prices` tables.
