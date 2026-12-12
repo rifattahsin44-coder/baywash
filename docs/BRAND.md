@@ -36,3 +36,7 @@ Contrast: white on Deep Petrol Teal is 7.5:1 and Dark Typography on white is abo
 1. White-first: bright, spacious and uncluttered screens.
 2. Premium photography: wet cars, water droplets, reflections and professional detailing. Use owned or properly licensed photos only.
 3. Consistent branding: the same logo, colours, typography and design language across the customer, washer and admin experiences.
+
+## Landing photo
+
+`apps/mobile/assets/images/hero.jpg` is the owner-supplied image (generated in ChatGPT, December 2026; unbranded car). It is the top 841 × 1040 px of the original, with a light shade at the top (behind the logo and buttons) and a petrol fade at the bottom (behind the headline). The earlier procedural artwork from `scripts/brand/hero-art.py` is no longer used.
