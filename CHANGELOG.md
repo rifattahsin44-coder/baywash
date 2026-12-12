@@ -20,6 +20,7 @@ Added the booking flow, cash booking RPC with retry-safe reservation, per-user d
 
 Committed the Phase 2 and 3 work that existed only as local files. Moved the Windows Android build fix (`CMAKE_OBJECT_PATH_MAX=240`) out of the generated `android/` folder into the `withShortCmakeObjectPaths` config plugin so `expo prebuild` reproduces it.
 
+- Fixes: "Book a wash" always opens the garage (no more old confirmation); no empty flashes in garage, parking or My bookings (skeletons + instant cached data); native keyboard handling (react-native-keyboard-controller) and blur-on-drag stop pages jumping while scrolling; emirate chips wrap instead of scrolling sideways.
 - One-tap "Use my current location" on the parking form: finds the customer, checks coverage, picks the community and fills the building name; map opens on the customer with a you-are-here dot and a "My location" button.
 - Premium booking calendar: month view with closed Fridays and full days, live times every 30 minutes from 08:00 to 22:00 (Saturday to Thursday), booked times shown and explained, sticky continue button, double-booking prevented on the server.
 - Premium full-screen parking map: brand-styled free OpenStreetMap map of Dubai (MapLibre + OpenFreeMap, no API key), fixed centre pin, shaded service areas, community shortcuts, "use my location", coverage check. Android back button now steps back through booking.

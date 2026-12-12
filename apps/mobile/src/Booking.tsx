@@ -2,11 +2,10 @@ import { useState, useEffect } from "react";
 import Animated, { ReduceMotion, ZoomIn } from "react-native-reanimated";
 import { ParkingMap, prefetchMapStyle } from "./ParkingMap";
 import { LocateCard } from "./LocateCard";
+import { PageScroll } from "./PageScroll";
 import { Calendar, type CalendarDay, type TimeOption } from "./Calendar";
 import {
   BackHandler,
-  KeyboardAvoidingView,
-  ScrollView,
   Text,
   TextInput,
   Pressable,
@@ -94,6 +93,19 @@ const result = <T,>(value: {
   return value.data;
 };
 const resumeKey = "booking.resume";
+// Last data seen per account, so reopening booking shows it instantly while a
+// fresh copy loads in the background (no "empty" flash).
+type Loaded = {
+  services: Service[];
+  addons: Addon[];
+  communities: Named[];
+  vehicles: Vehicle[];
+  addresses: Address[];
+  prices: { service_id: string; size: string; fils: number }[];
+  addonPrices: { addon_id: string; size: string; fils: number }[];
+  history: Receipt[];
+};
+let lastLoaded: { user: string | null; data: Loaded } | null = null;
 // Screens with an action in flight; a second tap is ignored until it settles.
 const running = new WeakSet<object>();
 const journey = ["garage", "services", "location", "time", "review"] as const;
@@ -274,9 +286,22 @@ function Flow({
       const resume = Storage.getItemSync(resumeKey);
       if (resume) {
         Storage.removeItemSync(resumeKey);
-        if (resume === "browse") draft.step = "browse";
-        else if (user && (resume === "history" || draft.step === "browse"))
-          draft.step = resume as Step;
+        if (resume === "browse") return { ...draft, step: "browse" };
+        if (user && resume === "history") return { ...draft, step: "history" };
+        if (user && resume === "garage") {
+          // "Book a wash" always starts a booking at the garage. After a
+          // finished booking it starts fresh; otherwise earlier choices stay
+          // ticked, but a chosen time must be picked again.
+          const finished =
+            draft.step === "confirmed" || draft.step === "history";
+          return {
+            ...(finished ? blank() : draft),
+            start: "",
+            total: -1,
+            request: "",
+            step: "garage",
+          };
+        }
       }
       return draft;
     } catch {
@@ -292,17 +317,24 @@ function Flow({
   const [adding, setAdding] = useState(false),
     [addingParking, setAddingParking] = useState(false),
     [pinning, setPinning] = useState(false);
-  const [services, setServices] = useState<Service[]>([]),
-    [addons, setAddons] = useState<Addon[]>([]),
-    [communities, setCommunities] = useState<Named[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]),
-    [addresses, setAddresses] = useState<Address[]>([]);
+  const [cached] = useState(() =>
+    lastLoaded?.user === user ? lastLoaded.data : null,
+  );
+  // False until this account's data has arrived at least once.
+  const [loaded, setLoaded] = useState(!!cached);
+  const [services, setServices] = useState<Service[]>(cached?.services ?? []),
+    [addons, setAddons] = useState<Addon[]>(cached?.addons ?? []),
+    [communities, setCommunities] = useState<Named[]>(
+      cached?.communities ?? [],
+    );
+  const [vehicles, setVehicles] = useState<Vehicle[]>(cached?.vehicles ?? []),
+    [addresses, setAddresses] = useState<Address[]>(cached?.addresses ?? []);
   const [prices, setPrices] = useState<
     { service_id: string; size: string; fils: number }[]
-  >([]);
+  >(cached?.prices ?? []);
   const [addonPrices, setAddonPrices] = useState<
     { addon_id: string; size: string; fils: number }[]
-  >([]);
+  >(cached?.addonPrices ?? []);
   const [calendar, setCalendar] = useState<CalendarDay[] | null>(null),
     // Times are stored with the request they answer, so a new day shows the
     // loading state without clearing anything inside an effect.
@@ -311,7 +343,7 @@ function Flow({
       list: TimeOption[];
     } | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null),
-    [history, setHistory] = useState<Receipt[]>([]);
+    [history, setHistory] = useState<Receipt[]>(cached?.history ?? []);
   const [refresh, reload] = useState(0);
   const vehicle = vehicles.find((v) => v.id === d.vehicle),
     address = addresses.find((a) => a.id === d.address),
@@ -351,17 +383,31 @@ function Flow({
         db.from("addon_prices").select("*"),
       ]);
       if (!active) return;
-      setServices(result(s));
-      setAddons(result(x));
-      setCommunities(result(cm));
-      setPrices(result(p));
-      setAddonPrices(result(ap));
-      if (v) setVehicles(result(v));
-      if (a) setAddresses(result(a));
-      if (h) setHistory(result(h));
+      const data: Loaded = {
+        services: result(s),
+        addons: result(x),
+        communities: result(cm),
+        prices: result(p),
+        addonPrices: result(ap),
+        vehicles: v ? result(v) : [],
+        addresses: a ? result(a) : [],
+        history: h ? result(h) : [],
+      };
+      setServices(data.services);
+      setAddons(data.addons);
+      setCommunities(data.communities);
+      setPrices(data.prices);
+      setAddonPrices(data.addonPrices);
+      setVehicles(data.vehicles);
+      setAddresses(data.addresses);
+      setHistory(data.history);
+      lastLoaded = { user, data };
+      setLoaded(true);
     }
     load().catch((e) => {
-      if (active) setMsg(e.message);
+      if (!active) return;
+      setMsg(e.message);
+      setLoaded(true);
     });
     return () => {
       active = false;
@@ -644,6 +690,21 @@ function Flow({
     prices.filter(
       (p) => p.service_id === id && (!vehicle || p.size === vehicle.size),
     );
+  const skeleton = (count: number, height: number, label: string) =>
+    Array.from({ length: count }, (_, i) => (
+      <View
+        key={"skeleton-" + i}
+        accessible={i === 0}
+        accessibilityLabel={label}
+        accessibilityState={{ busy: true }}
+        style={{
+          height,
+          borderRadius: tokens.radius.card,
+          backgroundColor: c.surface,
+          opacity: 1 - i * 0.25,
+        }}
+      />
+    ));
   function catalog(select: boolean) {
     if (!services.length && !msg)
       return [0, 1, 2].map((i) => (
@@ -967,11 +1028,9 @@ function Flow({
       />
     );
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-      <ScrollView
+    <View style={{ flex: 1 }}>
+      <PageScroll
         key={d.step}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
         contentContainerStyle={{
           paddingHorizontal: 24,
           paddingTop: 4,
@@ -1108,7 +1167,10 @@ function Flow({
             )}
           </>
         )}
-        {d.step === "garage" && (
+        {d.step === "garage" &&
+          !loaded &&
+          skeleton(3, 88, t("Loading your vehicles", "جارٍ تحميل سياراتك"))}
+        {d.step === "garage" && loaded && (
           <>
             {vehicles.length > 0 && section(t("Your vehicles", "سياراتك"))}
             {vehicles.map((v) => (
@@ -1361,7 +1423,10 @@ function Flow({
               })}
           </>
         )}
-        {d.step === "location" && (
+        {d.step === "location" &&
+          !loaded &&
+          skeleton(3, 88, t("Loading your parking spots", "جارٍ تحميل مواقفك"))}
+        {d.step === "location" && loaded && (
           <>
             {addresses.length > 0 &&
               section(t("Saved parking", "المواقف المحفوظة"))}
@@ -1958,7 +2023,10 @@ function Flow({
             )}
           </>
         )}
-        {d.step === "history" && (
+        {d.step === "history" &&
+          !loaded &&
+          skeleton(3, 112, t("Loading your bookings", "جارٍ تحميل حجوزاتك"))}
+        {d.step === "history" && loaded && (
           <>
             {history.length === 0 && (
               <View
@@ -2077,7 +2145,7 @@ function Flow({
             })}
           </>
         )}
-      </ScrollView>
+      </PageScroll>
       {footer && (
         <View
           style={{
@@ -2092,6 +2160,6 @@ function Flow({
           {footer}
         </View>
       )}
-    </KeyboardAvoidingView>
+    </View>
   );
 }

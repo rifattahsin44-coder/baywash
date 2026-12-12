@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StatusBar, Text, View } from "react-native";
+import { PageScroll } from "./PageScroll";
+import { Pressable, StatusBar, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { languages, themes } from "@baywash/shared";
 import { Button, Theme, fonts, palettes, tokens } from "@baywash/ui";
@@ -28,7 +29,7 @@ export function Settings({
       }}
     >
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
-      <ScrollView
+      <PageScroll
         contentContainerStyle={{
           paddingHorizontal: 24,
           paddingTop: 8,
@@ -206,7 +207,7 @@ export function Settings({
             />
           </Theme.Provider>
         )}
-      </ScrollView>
+      </PageScroll>
     </SafeAreaView>
   );
 }

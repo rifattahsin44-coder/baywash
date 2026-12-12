@@ -41,3 +41,10 @@ Staging carries a sample catalogue (`supabase/sample/staging-catalog.sql`): six 
 - `book_at` locks the zone and re-checks the time, so two customers can never take the same team. If a time was just taken, the app explains and shows fresh times.
 - Booked times stay visible (struck through) so customers understand why; tapping one explains it. Closed and full days are shown but can't be chosen.
 - The old `slots` table and `book_cash` remain for compatibility; new bookings no longer use slots.
+
+## Scrolling and keyboard
+
+- All scrolling pages use `PageScroll` (react-native-keyboard-controller's KeyboardAwareScrollView). React Native's KeyboardAvoidingView does not work with Android's forced edge-to-edge layout and made pages jump.
+- Starting a drag blurs the focused text box: Android otherwise keeps scrolling back to it on every layout change (worst with a hardware keyboard, as on emulators).
+- No sideways scrollers inside vertical pages (emirate chips wrap).
+- Booking keeps the last loaded data per account in memory and shows skeletons until the first load, so screens never flash "empty".

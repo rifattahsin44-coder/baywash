@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import {
   emirates,
   formatPlate,
@@ -535,11 +535,9 @@ export function VehicleForm({
       </View>
 
       {heading(t("Number plate", "لوحة الأرقام"))}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8 }}
-      >
+      {/* Wraps onto two rows: no sideways scroller inside the page, so a
+          slightly diagonal swipe never scrolls the wrong way. */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {emirates.map((e) => {
           const selected = emirate === e.id;
           return (
@@ -571,7 +569,7 @@ export function VehicleForm({
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
       <View style={{ flexDirection: "row", gap: 12 }}>
         <View style={{ width: 110 }}>
           {textField("plate-code", t("Code", "الرمز"), code, setCode, {

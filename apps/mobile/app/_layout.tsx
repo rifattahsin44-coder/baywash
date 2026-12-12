@@ -1,5 +1,6 @@
 import { Slot } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { monitor } from "@/monitoring";
 import { useFonts } from "expo-font";
 import { Outfit_400Regular } from "@expo-google-fonts/outfit/400Regular";
@@ -24,7 +25,9 @@ function RootLayout() {
   if (!loaded && !error) return null;
   return (
     <SafeAreaProvider>
-      <Slot />
+      <KeyboardProvider>
+        <Slot />
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }
