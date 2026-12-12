@@ -63,3 +63,10 @@ Add-ons: Protective Wax 39/49/59 (bike 29), Satin Tyre Finish 15/15/20 (bike 10)
 - Prices benchmarked in December 2026 against Washii (Premium Care AED 130/156; leather conditioning 150; spot treatment 49) and Apex Core (pet hair 99). BayWash sits slightly above on the full package because it includes hand-applied wax.
 - Specialist work (polishing, ceramic, extraction, headlights, engine bay, odour) is listed as "Detailing studio, coming soon" until there is equipment and an assessment flow.
 - The owner can change any price in the `service_prices` and `addon_prices` tables.
+
+## Web app for iPhone and Android ("Add to Home Screen"), hosted on Netlify
+
+- The owner shares a link instead of publishing to the App Store. The same Expo app is exported for the web (`pnpm --filter @baywash/mobile run build:web`) and finished by `scripts/web/finalize.mjs` (manifest, icons, standalone mode, notch-safe viewport, no Safari zoom on fields, no page bounce, branded first paint, map worker).
+- Browser-only versions sit next to the phone files: `storage.web.ts` (localStorage), `MapCanvas.web.tsx` (maplibre-gl, loaded only when the map opens), `backend/google.web.ts` (Google sign-in page redirect, PKCE), `PageScroll.web.tsx`, `monitoring.web.ts`, `Gallery.web.tsx`.
+- Verified in Chromium at iPhone SE / 15 / 15 Pro Max and small Android / Pixel 7 sizes with a mocked backend: full booking flow, map drag and coverage, no console errors. Safari's own engine could not run in the build workspace, so a final check on a real iPhone is still needed.
+- Portrait is locked on all platforms; small screens get a compact landing page and calendar.

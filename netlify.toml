@@ -1,0 +1,39 @@
+# BayWash web app ("Add to Home Screen" on iPhone and Android).
+# The Supabase publishable key is added in Netlify: Site configuration →
+# Environment variables → EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY.
+[build]
+  command = "npx --yes pnpm@11.25.0 install --frozen-lockfile && cd apps/mobile && npx --yes pnpm@11.25.0 run build:web"
+  publish = "apps/mobile/dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+  CI = "1"
+  EXPO_PUBLIC_SUPABASE_URL = "https://rrisipkvtwszmemamfvy.supabase.co"
+
+# One-page app: every address opens the app.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/_expo/static/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/vendor/*"
+  [headers.values]
+    Content-Type = "text/javascript"
+    Cache-Control = "public, max-age=86400"

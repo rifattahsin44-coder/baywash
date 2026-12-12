@@ -75,7 +75,10 @@ export function Landing({
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
-  const heroHeight = Math.round(height * 0.55);
+  // Short screens (iPhone SE, small Androids): a slightly shorter photo and
+  // no perk list, so every button stays on screen without scrolling.
+  const compact = height < 720;
+  const heroHeight = Math.round(height * (compact ? 0.52 : 0.55));
 
   // A slow settle of the photo gives the screen depth without blocking input.
   const zoom = useSharedValue(reduceMotion ? 1 : 1.08);
@@ -223,11 +226,13 @@ export function Landing({
           <Animated.Text
             entering={rise(120)}
             accessibilityRole="header"
+            // Big text settings still grow it, but never past the photo.
+            maxFontSizeMultiplier={1.25}
             style={{
               color: brandColors.white,
               fontFamily: fonts.bold,
-              fontSize: tokens.type.display,
-              lineHeight: tokens.type.display * 1.08,
+              fontSize: compact ? 34 : tokens.type.display,
+              lineHeight: (compact ? 34 : tokens.type.display) * 1.08,
               letterSpacing: rtl ? 0 : -1,
               textAlign: "auto",
             }}
@@ -259,12 +264,12 @@ export function Landing({
           borderTopStartRadius: tokens.radius.sheet,
           borderTopEndRadius: tokens.radius.sheet,
           paddingHorizontal: 24,
-          paddingTop: 28,
-          paddingBottom: insets.bottom + 20,
-          gap: 16,
+          paddingTop: compact ? 22 : 28,
+          paddingBottom: insets.bottom + (compact ? 12 : 20),
+          gap: compact ? 12 : 16,
         }}
       >
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 10, display: compact ? "none" : "flex" }}>
           {perks.map((perk) => (
             <View
               key={perk}

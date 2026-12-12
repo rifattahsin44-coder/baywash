@@ -1,4 +1,4 @@
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import * as Location from "expo-location";
 import { coveringArea, type LatLng } from "@baywash/shared";
 
@@ -24,7 +24,10 @@ export async function locationAllowed() {
 }
 
 /** Opens this app's settings page so the customer can turn location on. */
-export const openLocationSettings = () => void Linking.openSettings();
+export const openLocationSettings = () => {
+  // Browsers have no app settings page; the message explains what to do.
+  if (Platform.OS !== "web") void Linking.openSettings().catch(() => undefined);
+};
 
 /**
  * Finds the customer: asks permission (only when needed), uses a recent fix

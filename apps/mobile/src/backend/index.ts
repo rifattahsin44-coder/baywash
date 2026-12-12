@@ -1,4 +1,4 @@
-import Storage from "expo-sqlite/kv-store";
+import Storage from "@/storage";
 import { createBackend } from "./auth";
 
 export type Backend = ReturnType<typeof createBackend>;

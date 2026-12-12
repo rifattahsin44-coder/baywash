@@ -7,9 +7,25 @@ const config: ExpoConfig = {
   slug: brand.slug,
   scheme: brand.slug,
   version: "0.1.0",
-  platforms: ["android", "ios"],
+  platforms: ["android", "ios", "web"],
+  orientation: "portrait",
   userInterfaceStyle: "automatic",
-  ios: { bundleIdentifier: brand.identifier },
+  ios: {
+    bundleIdentifier: brand.identifier,
+    supportsTablet: false,
+    config: { usesNonExemptEncryption: false },
+  },
+  // The browser / "Add to Home Screen" version (deployed on Netlify).
+  web: {
+    bundler: "metro",
+    output: "single",
+    name: brand.name,
+    shortName: brand.name,
+    lang: "en",
+    themeColor: "#005F60",
+    backgroundColor: "#FFFFFF",
+    favicon: "./assets/icon.png",
+  },
   icon: "./assets/icon.png",
   android: {
     package: brand.identifier,

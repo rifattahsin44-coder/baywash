@@ -7,6 +7,8 @@ import { SpecialistCard } from "./SpecialistCard";
 import { Calendar, type CalendarDay, type TimeOption } from "./Calendar";
 import {
   BackHandler,
+  Platform,
+  StatusBar,
   Text,
   TextInput,
   Pressable,
@@ -15,7 +17,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Storage from "expo-sqlite/kv-store";
+import Storage from "@/storage";
 import { Button, Theme, fonts, palettes, tokens } from "@baywash/ui";
 import { getBackend, type Backend } from "./backend";
 import { VehicleForm } from "./VehicleForm";
@@ -191,6 +193,7 @@ export function Booking({
         direction: ar ? "rtl" : "ltr",
       }}
     >
+      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       {!backend ? (
         <Text style={{ padding: 24, color: c.text, fontFamily: fonts.regular }}>
           {ar
@@ -696,7 +699,8 @@ function Flow({
   }, [d.step]);
   // Android back button: step back through booking instead of leaving the app.
   useEffect(() => {
-    if (pinning) return; // the map screen handles its own back press
+    // The map screen handles its own back press; browsers have no Back key.
+    if (pinning || Platform.OS === "web") return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (d.step === "browse") close();
       else go(previous[d.step as Exclude<Step, "browse">]);

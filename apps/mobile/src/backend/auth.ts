@@ -1,8 +1,6 @@
 import { createClient, type SupportedStorage } from "@supabase/supabase-js";
-import {
-  GoogleSignin,
-  isCancelledResponse,
-} from "@react-native-google-signin/google-signin";
+import { Platform } from "react-native";
+import { googleSignIn } from "./google";
 import { z } from "zod";
 const settings = z.object({
   url: z.url(),
@@ -30,13 +28,21 @@ export function createBackend(storage: SupportedStorage) {
       storage,
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: false,
+      // Browsers come back from Google's sign-in page with a one-time code
+      // in the address; phones never do.
+      detectSessionInUrl: Platform.OS === "web",
+      flowType: Platform.OS === "web" ? "pkce" : "implicit",
     },
     global: {
       fetch: (input, init) =>
         fetch(input, {
           ...init,
-          signal: init?.signal ?? AbortSignal.timeout(10000),
+          // Older iPhones (iOS 15) lack AbortSignal.timeout; skip it there.
+          signal:
+            init?.signal ??
+            (typeof AbortSignal.timeout === "function"
+              ? AbortSignal.timeout(15000)
+              : undefined),
         }),
     },
   });
@@ -77,23 +83,7 @@ export function createBackend(storage: SupportedStorage) {
       client.auth.signInWithIdToken({ provider: "apple", token, nonce }),
     signInWithGoogle: (token: string, nonce?: string) =>
       client.auth.signInWithIdToken({ provider: "google", token, nonce }),
-    /** One tap: pick a Google account on the phone, then open a Supabase session. */
-    async continueWithGoogle() {
-      if (!googleWebClientId) throw new Error("google-not-configured");
-      GoogleSignin.configure({ webClientId: googleWebClientId });
-      await GoogleSignin.hasPlayServices({
-        showPlayServicesUpdateDialog: true,
-      });
-      const response = await GoogleSignin.signIn();
-      if (isCancelledResponse(response)) return { cancelled: true as const };
-      const token = response.data.idToken;
-      if (!token) throw new Error("google-no-token");
-      const result = await client.auth.signInWithIdToken({
-        provider: "google",
-        token,
-      });
-      if (result.error) throw result.error;
-      return { cancelled: false as const };
-    },
+    /** One tap on phones; a short trip to Google's page in browsers. */
+    continueWithGoogle: () => googleSignIn(client, googleWebClientId),
   };
 }

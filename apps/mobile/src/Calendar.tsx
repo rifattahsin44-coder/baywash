@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import * as Haptics from "expo-haptics";
 import Animated, {
   FadeIn,
@@ -61,6 +61,9 @@ export const Calendar = memo(function Calendar({
 }) {
   const t = (en: string, arabic: string) => (ar ? arabic : en);
   const locale = ar ? "ar-AE" : "en-GB";
+  // Day circles fit seven across on every phone (page and card padding = 72).
+  const { width } = useWindowDimensions();
+  const dot = Math.max(32, Math.min(44, Math.floor((width - 72) / 7) - 2));
   const byDay = useMemo(
     () => new Map((days ?? []).map((x) => [x.day, x])),
     [days],
@@ -227,7 +230,7 @@ export const Calendar = memo(function Calendar({
           <View key={row} style={{ flexDirection: "row" }}>
             {cells.slice(row * 7, row * 7 + 7).map((value, i) => {
               if (!value)
-                return <View key={i} style={{ flex: 1, height: 48 }} />;
+                return <View key={i} style={{ flex: 1, height: dot + 4 }} />;
               const info = byDay.get(value);
               const loading = !days;
               const open = !!info?.open;
@@ -283,9 +286,9 @@ export const Calendar = memo(function Calendar({
                       }
                     }}
                     style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 22,
+                      width: dot,
+                      height: dot,
+                      borderRadius: dot / 2,
                       alignItems: "center",
                       justifyContent: "center",
                       backgroundColor: selected ? c.accent : "transparent",

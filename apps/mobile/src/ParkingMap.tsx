@@ -2,21 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   BackHandler,
+  Platform,
   Pressable,
   ScrollView,
   Text,
   View,
 } from "react-native";
-import {
-  Camera,
-  GeoJSONSource,
-  Layer,
-  Map as MapLibreMap,
-  UserLocation,
-  type CameraRef,
-  type LngLat,
-  type StyleSpecification,
-} from "@maplibre/maplibre-react-native";
 import * as Haptics from "expo-haptics";
 import { findMe, locationAllowed } from "./locate";
 import Animated, {
@@ -26,53 +17,23 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import {
-  baseStyleUrl,
-  brandStyle,
-  circleRing,
   coverageAreas,
   coveringArea,
   dubaiCenter,
   type LatLng,
 } from "@baywash/shared";
+import { MapCanvas } from "./MapCanvas";
+import {
+  closeZoom,
+  overviewZoom,
+  prefetchMapStyle,
+  styleCache,
+  type MapApi,
+  type MapStyle,
+} from "./mapShared";
 import { Button, brandColors, fonts, tokens, type Palette } from "@baywash/ui";
 
-const lngLat = (p: LatLng): LngLat => [p.longitude, p.latitude];
-const overviewZoom = 10.2;
-const closeZoom = 15.5;
-// West, south, east, north: Dubai plus a margin, so nobody gets lost at sea.
-const dubaiBounds: [number, number, number, number] = [
-  54.85, 24.75, 55.65, 25.45,
-];
-
-// Downloaded once per app session and reused, so the map opens instantly
-// the second time. Booking starts this early (see prefetchMapStyle).
-let styleCache: StyleSpecification | null = null;
-let styleRequest: Promise<StyleSpecification | string> | null = null;
-
-export function prefetchMapStyle() {
-  styleRequest ??= fetch(baseStyleUrl)
-    .then((r) => (r.ok ? r.json() : Promise.reject(Error(String(r.status)))))
-    .then((json: StyleSpecification) => (styleCache = brandStyle(json)))
-    .catch(() => {
-      // Try again next time; meanwhile use the plain base map.
-      styleRequest = null;
-      return baseStyleUrl;
-    });
-  return styleRequest;
-}
-
-const areasGeoJSON: GeoJSON.FeatureCollection = {
-  type: "FeatureCollection",
-  features: coverageAreas.map((a) => ({
-    type: "Feature",
-    id: a.id,
-    properties: { id: a.id },
-    geometry: {
-      type: "Polygon",
-      coordinates: [circleRing(a.longitude, a.latitude, a.radiusKm)],
-    },
-  })),
-};
+export { prefetchMapStyle } from "./mapShared";
 
 /**
  * Full-screen pin picker. The pin stays in the middle and the customer moves
@@ -95,16 +56,14 @@ export function ParkingMap({
 }) {
   const t = (en: string, arabic: string) => (ar ? arabic : en);
   // Held in state, not a ref, so render code never reads a ref.
-  const [camera, setCamera] = useState<CameraRef | null>(null);
-  const [style, setStyle] = useState<StyleSpecification | string | null>(
-    styleCache,
-  );
+  const [api, setApi] = useState<MapApi | null>(null);
+  const [style, setStyle] = useState<MapStyle | null>(styleCache);
   const [failed, setFailed] = useState(false);
-  const fly = (p: LatLng, duration = 650) =>
-    camera?.flyTo({ center: lngLat(p), zoom: closeZoom, duration });
+  const fly = (p: LatLng, duration = 650) => api?.flyTo(p, duration);
   const [center, setCenter] = useState<LatLng>(initial ?? dubaiCenter);
   const [locating, setLocating] = useState(false);
   const [allowed, setAllowed] = useState(false);
+  const [user, setUser] = useState<LatLng | null>(null);
   const [note, setNote] = useState("");
   const area = coveringArea(center);
 
@@ -127,6 +86,7 @@ export function ParkingMap({
     };
   }, []);
   useEffect(() => {
+    if (Platform.OS === "web") return; // only Android has a Back key
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       back();
       return true;
@@ -136,8 +96,8 @@ export function ParkingMap({
   const initialView = useMemo(
     () =>
       initial
-        ? { center: lngLat(initial), zoom: closeZoom }
-        : { center: lngLat(dubaiCenter), zoom: overviewZoom },
+        ? { center: initial, zoom: closeZoom }
+        : { center: dubaiCenter, zoom: overviewZoom },
     // Only the first value matters; the camera owns the view afterwards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -151,6 +111,7 @@ export function ParkingMap({
     setLocating(false);
     if (r.status === "found") {
       setAllowed(true);
+      setUser(r.point);
       fly(r.point, 800);
       return;
     }
@@ -184,14 +145,14 @@ export function ParkingMap({
     void locationAllowed().then((ok) => {
       if (!active || !ok) return;
       setAllowed(true);
-      if (!initial && camera) void locate();
+      if (!initial && api) void locate();
     });
     return () => {
       active = false;
     };
-    // Runs once the camera is ready.
+    // Runs once the map is ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera]);
+  }, [api]);
 
   const chip = (label: string, onPress: () => void, id: string, on = false) => (
     <Pressable
@@ -228,73 +189,26 @@ export function ParkingMap({
     <View style={{ flex: 1, backgroundColor: c.background }}>
       <View style={{ flex: 1 }}>
         {style ? (
-          <MapLibreMap
-            testID="parking-map"
-            style={{ flex: 1 }}
+          <MapCanvas
             mapStyle={style}
-            touchRotate={false}
-            touchPitch={false}
-            compass={false}
-            logo={false}
-            attribution
-            attributionPosition={
-              ar ? { bottom: 28, right: 12 } : { bottom: 28, left: 12 }
-            }
-            onDidFailLoadingMap={() => setFailed(true)}
-            onDidFinishLoadingMap={() => setFailed(false)}
-            onRegionIsChanging={() => {
+            initial={initialView}
+            areaId={area?.id ?? null}
+            user={allowed ? user : null}
+            ar={ar}
+            onReady={setApi}
+            onLoad={() => setFailed(false)}
+            onFail={() => setFailed(true)}
+            onMoveStart={() => {
               lift.value = withTiming(14, { duration: 120 });
             }}
-            onRegionDidChange={(event) => {
+            onMoveEnd={(next) => {
               lift.value = withSpring(0, { damping: 12, stiffness: 180 });
-              const [longitude, latitude] = event.nativeEvent.center;
-              const next = { latitude, longitude };
               // A soft tick when the pin moves into or out of a service area.
               if (coveringArea(next)?.id !== area?.id)
                 void Haptics.selectionAsync().catch(() => undefined);
               setCenter(next);
             }}
-          >
-            <Camera
-              ref={setCamera}
-              initialViewState={initialView}
-              minZoom={9}
-              maxZoom={19}
-              maxBounds={dubaiBounds}
-            />
-            {allowed ? <UserLocation animated accuracy /> : null}
-            <GeoJSONSource id="areas" data={areasGeoJSON}>
-              <Layer
-                type="fill"
-                id="areas-fill"
-                source="areas"
-                paint={{
-                  "fill-color": brandColors.tidal,
-                  "fill-opacity": 0.12,
-                }}
-              />
-              <Layer
-                type="line"
-                id="areas-line"
-                source="areas"
-                paint={{
-                  "line-color": brandColors.tidal,
-                  "line-width": 1.5,
-                  "line-opacity": 0.7,
-                }}
-              />
-              <Layer
-                type="line"
-                id="areas-current"
-                source="areas"
-                filter={["==", ["get", "id"], area?.id ?? ""]}
-                paint={{
-                  "line-color": brandColors.petrol,
-                  "line-width": 3,
-                }}
-              />
-            </GeoJSONSource>
-          </MapLibreMap>
+          />
         ) : (
           <View
             style={{

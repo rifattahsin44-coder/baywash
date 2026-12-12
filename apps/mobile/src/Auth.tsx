@@ -125,6 +125,8 @@ export function Auth({
     run("google", async () => {
       if (!backend) throw new Error("backend");
       const outcome = await backend.continueWithGoogle();
+      // Browsers leave for Google's page; keep the spinner until they do.
+      if (outcome.redirected) return new Promise<boolean>(() => undefined);
       return !outcome.cancelled;
     });
 

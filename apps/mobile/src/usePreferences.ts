@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useColorScheme } from "react-native";
 import { getLocales } from "expo-localization";
-import Storage from "expo-sqlite/kv-store";
+import Storage from "@/storage";
 import { isDark, readPreferences, type Preferences } from "@baywash/shared";
 import { i18n } from "@/translations";
 

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Storage from "@/storage";
 import { usePreferences } from "@/usePreferences";
 import { useSession } from "@/useSession";
 import { getBackend } from "@/backend";
@@ -24,6 +25,16 @@ export default function Home() {
     resumeBookingAt(step);
     setScreen({ name: "booking" });
   };
+  // Back from Google's sign-in page (browsers): carry on to the garage.
+  const signedIn = !!session.user;
+  useEffect(() => {
+    if (!signedIn || !Storage.getItemSync("auth.after")) return;
+    Storage.removeItemSync("auth.after");
+    resumeBookingAt("garage");
+    // Deferred so the landing screen never flashes a half-state.
+    const id = setTimeout(() => setScreen({ name: "booking" }), 0);
+    return () => clearTimeout(id);
+  }, [signedIn]);
 
   if (screen.name === "auth")
     return (
