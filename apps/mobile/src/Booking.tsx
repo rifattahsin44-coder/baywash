@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import Animated, { ReduceMotion, ZoomIn } from "react-native-reanimated";
 import { ParkingMap, prefetchMapStyle } from "./ParkingMap";
+import { LocateCard } from "./LocateCard";
 import { Calendar, type CalendarDay, type TimeOption } from "./Calendar";
 import {
   BackHandler,
@@ -1417,6 +1418,26 @@ function Flow({
               )
             ) : (
               <>
+                <LocateCard
+                  c={c}
+                  ar={ar}
+                  communityName={communityName}
+                  onFound={(point, areaId, building) =>
+                    setFields((old) => ({
+                      ...old,
+                      lat: point.latitude.toFixed(6),
+                      lng: point.longitude.toFixed(6),
+                      ...(areaId && communities.some((cm) => cm.id === areaId)
+                        ? { community: areaId }
+                        : {}),
+                      // Never overwrite what the customer typed.
+                      ...(building && !old.building?.trim()
+                        ? { building }
+                        : {}),
+                    }))
+                  }
+                  onAdjust={() => setPinning(true)}
+                />
                 {section(t("Community", "المنطقة"))}
                 {note(
                   t(
@@ -1550,8 +1571,8 @@ function Flow({
                               "تم تحديد الموقع على الخريطة",
                             )
                           : t(
-                              "Pin your spot on the map",
-                              "حدّد موقعك على الخريطة",
+                              "Or pin your spot on the map",
+                              "أو حدّد موقعك على الخريطة",
                             )}
                       </Text>
                       <Text

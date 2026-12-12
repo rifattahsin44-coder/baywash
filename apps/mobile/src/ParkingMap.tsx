@@ -12,12 +12,13 @@ import {
   GeoJSONSource,
   Layer,
   Map as MapLibreMap,
+  UserLocation,
   type CameraRef,
   type LngLat,
   type StyleSpecification,
 } from "@maplibre/maplibre-react-native";
 import * as Haptics from "expo-haptics";
-import * as Location from "expo-location";
+import { findMe, locationAllowed } from "./locate";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -103,6 +104,7 @@ export function ParkingMap({
     camera?.flyTo({ center: lngLat(p), zoom: closeZoom, duration });
   const [center, setCenter] = useState<LatLng>(initial ?? dubaiCenter);
   const [locating, setLocating] = useState(false);
+  const [allowed, setAllowed] = useState(false);
   const [note, setNote] = useState("");
   const area = coveringArea(center);
 
@@ -142,34 +144,54 @@ export function ParkingMap({
   );
 
   async function locate() {
+    if (locating) return;
     setNote("");
     setLocating(true);
-    try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.status !== "granted") {
-        setNote(
-          t(
-            "Location is off for BayWash. Move the map to your building instead.",
-            "الموقع غير مفعّل لـ BayWash. حرّك الخريطة إلى مبناك بدلاً من ذلك.",
-          ),
-        );
-        return;
-      }
-      const here = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      fly(here.coords, 800);
-    } catch {
-      setNote(
-        t(
-          "We couldn't find your location. Move the map to your building instead.",
-          "تعذّر تحديد موقعك. حرّك الخريطة إلى مبناك بدلاً من ذلك.",
-        ),
-      );
-    } finally {
-      setLocating(false);
+    const r = await findMe();
+    setLocating(false);
+    if (r.status === "found") {
+      setAllowed(true);
+      fly(r.point, 800);
+      return;
     }
+    setNote(
+      r.status === "denied"
+        ? r.canAskAgain
+          ? t(
+              "Location wasn't allowed. Move the map to your building instead.",
+              "لم يتم السماح بالموقع. حرّك الخريطة إلى مبناك بدلاً من ذلك.",
+            )
+          : t(
+              "Location is off for BayWash. Turn it on in Settings, or move the map to your building.",
+              "الموقع غير مفعّل لـ BayWash. فعّله من الإعدادات أو حرّك الخريطة إلى مبناك.",
+            )
+        : r.status === "off"
+          ? t(
+              "Your phone's location is switched off. Turn it on and try again.",
+              "خدمة الموقع في هاتفك متوقفة. فعّلها وحاول مجدداً.",
+            )
+          : t(
+              "We couldn't find your location. Move the map to your building instead.",
+              "تعذّر تحديد موقعك. حرّك الخريطة إلى مبناك بدلاً من ذلك.",
+            ),
+    );
   }
+
+  // If location is already allowed and nothing is pinned yet, start on the
+  // customer instead of all of Dubai. Never asks for permission by itself.
+  useEffect(() => {
+    let active = true;
+    void locationAllowed().then((ok) => {
+      if (!active || !ok) return;
+      setAllowed(true);
+      if (!initial && camera) void locate();
+    });
+    return () => {
+      active = false;
+    };
+    // Runs once the camera is ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera]);
 
   const chip = (label: string, onPress: () => void, id: string, on = false) => (
     <Pressable
@@ -215,7 +237,9 @@ export function ParkingMap({
             compass={false}
             logo={false}
             attribution
-            attributionPosition={{ bottom: 28, left: 12 }}
+            attributionPosition={
+              ar ? { bottom: 28, right: 12 } : { bottom: 28, left: 12 }
+            }
             onDidFailLoadingMap={() => setFailed(true)}
             onDidFinishLoadingMap={() => setFailed(false)}
             onRegionIsChanging={() => {
@@ -238,6 +262,7 @@ export function ParkingMap({
               maxZoom={19}
               maxBounds={dubaiBounds}
             />
+            {allowed ? <UserLocation animated accuracy /> : null}
             <GeoJSONSource id="areas" data={areasGeoJSON}>
               <Layer
                 type="fill"
@@ -427,17 +452,19 @@ export function ParkingMap({
         <Pressable
           testID="locate-me"
           accessibilityRole="button"
-          accessibilityLabel={t("Use my location", "استخدم موقعي")}
+          accessibilityLabel={t("My location", "موقعي")}
+          accessibilityState={{ busy: locating }}
           onPress={() => void locate()}
           style={({ pressed }) => ({
             position: "absolute",
             end: 16,
-            bottom: 20,
-            width: 52,
-            height: 52,
-            borderRadius: 26,
+            bottom: 34,
+            height: 48,
+            paddingHorizontal: 16,
+            borderRadius: 24,
+            flexDirection: "row",
             alignItems: "center",
-            justifyContent: "center",
+            gap: 8,
             backgroundColor: pressed ? c.selected : c.background,
             shadowColor: "#000",
             shadowOpacity: 0.18,
@@ -446,26 +473,37 @@ export function ParkingMap({
             elevation: 6,
           })}
         >
-          <View
-            style={{
-              width: 20,
-              height: 20,
-              borderRadius: 10,
-              borderWidth: 2,
-              borderColor: locating ? c.secondary : c.accent,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
+          {locating ? (
+            <ActivityIndicator size="small" color={c.accent} />
+          ) : (
             <View
               style={{
-                width: 8,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: locating ? c.secondary : c.accent,
+                width: 18,
+                height: 18,
+                borderRadius: 9,
+                borderWidth: 2,
+                borderColor: c.accent,
+                alignItems: "center",
+                justifyContent: "center",
               }}
-            />
-          </View>
+            >
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 3.5,
+                  backgroundColor: c.accent,
+                }}
+              />
+            </View>
+          )}
+          <Text
+            style={{ color: c.text, fontSize: 15, fontFamily: fonts.semibold }}
+          >
+            {locating
+              ? t("Finding you…", "جارٍ تحديد موقعك…")
+              : t("My location", "موقعي")}
+          </Text>
         </Pressable>
       </View>
 
