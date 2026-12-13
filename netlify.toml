@@ -7,6 +7,8 @@
   base = "apps/mobile"
   command = "cd \"$(git rev-parse --show-toplevel)\" && npx --yes pnpm@11.25.0 install --frozen-lockfile && cd apps/mobile && npx --yes pnpm@11.25.0 run build:web"
   publish = "dist"
+  # Only rebuild when the customer app (or shared code) changed — saves build credits.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../../packages ../../pnpm-lock.yaml ../../scripts/web ../../netlify.toml"
 
 [build.environment]
   NODE_VERSION = "24"

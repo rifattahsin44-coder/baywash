@@ -13,6 +13,7 @@ try {
     "supabase/migrations/20261212000200_booking.sql",
     "supabase/migrations/20261212000300_schedule.sql",
     "supabase/migrations/20261212000400_catalogue.sql",
+    "supabase/migrations/20261213000500_console.sql",
     "supabase/seed.sql",
     "supabase/seed.sql",
   ])
@@ -280,6 +281,283 @@ try {
   await check(
     "(select array_agg(addon_id order by addon_id)=array['tyre-finish','wax'] from public.service_included_addons where service_id='wash-protect')",
     "Wash & Protect includes wax and tyre finish",
+  );
+
+  // ---- Console: staff powers and safety ----
+  await db.exec("reset role");
+  for (let i = 0; i < 2; i++)
+    await db.exec(await readFile("supabase/sample/dubai-teams.sql", "utf8"));
+  const owner = "00000000-0000-4000-a000-0000000000f1";
+  const manager = "00000000-0000-4000-a000-0000000000f2";
+  await db.exec(
+    `insert into auth.users(id,email,aud,role,created_at,updated_at) values('${owner}','owner@example.invalid','authenticated','authenticated',now(),now()),('${manager}','manager@example.invalid','authenticated','authenticated',now(),now());
+     update public.roles set role='admin' where user_id='${owner}';`,
+  );
+  const as = async (u, sql) => {
+    await db.exec(
+      u
+        ? `set role authenticated; set request.jwt.claim.sub='${u}'`
+        : "set role anon",
+    );
+    try {
+      return (await db.query(sql)).rows;
+    } finally {
+      await db.exec("reset role");
+    }
+  };
+  await check(
+    "(select array_agg(teams order by id) from public.zones where id in ('central','dubailand','marina-jbr','silicon-oasis'))=array[1,2,2,1]",
+    "region capacity follows its active teams",
+  );
+  await assert.rejects(
+    as(userA, "select * from public.staff_bookings('2020-01-01','2100-01-01')"),
+    { code: "42501" },
+  );
+  await assert.rejects(
+    as(null, "select * from public.staff_bookings('2020-01-01','2100-01-01')"),
+    { code: "42501" },
+  );
+  await assert.rejects(
+    as(
+      userA,
+      "select public.owner_set_role('manager@example.invalid','admin')",
+    ),
+    { code: "42501" },
+  );
+  console.log("PASS customers and guests cannot open the console");
+  await as(
+    userA,
+    "update public.services set name_en='Hacked' where id='exterior'",
+  );
+  await as(
+    userA,
+    "update public.app_content set value='{\"x\":1}' where key='landing'",
+  );
+  await check(
+    "(select name_en='Signature Exterior' from public.services where id='exterior') and (select value='{}'::jsonb from public.app_content where key='landing')",
+    "customers cannot change prices, packages or content",
+  );
+  await assert.rejects(
+    as(
+      manager,
+      "select public.owner_set_role('manager@example.invalid','admin')",
+    ),
+    { code: "42501" },
+  );
+  assert.equal(
+    (
+      await as(
+        owner,
+        "select public.owner_set_role('MANAGER@example.invalid','manager') as r",
+      )
+    )[0].r,
+    "manager",
+  );
+  await assert.rejects(
+    as(
+      owner,
+      "select public.owner_set_role('owner@example.invalid','manager')",
+    ),
+    /own owner access/,
+  );
+  console.log(
+    "PASS only an owner makes managers, and can't lock themselves out",
+  );
+
+  await as(
+    manager,
+    "update public.service_prices set fils=7500 where service_id='exterior' and size='sedan'",
+  );
+  await as(
+    manager,
+    `update public.app_content set value='{"headline_en":"Dubai shines"}' where key='landing'`,
+  );
+  await check(
+    "(select fils=7500 from public.service_prices where service_id='exterior' and size='sedan') and (select value->>'headline_en'='Dubai shines' from public.app_content where key='landing')",
+    "managers change prices and landing text live",
+  );
+  await check(
+    "(select count(*)>=2 from public.audit_log where area in ('service_prices','app_content') and actor='" +
+      manager +
+      "')",
+    "every manager change is in the audit log",
+  );
+  assert.equal(
+    (
+      await as(
+        null,
+        "select value->>'headline_en' as h from public.app_content where key='landing'",
+      )
+    )[0].h,
+    "Dubai shines",
+  );
+  console.log("PASS guests see the new landing text");
+
+  const rows = await as(
+    manager,
+    "select id, customer_email, team_id, zone_id, status from public.staff_bookings('2020-01-01','2100-01-01') order by starts_at",
+  );
+  assert.ok(rows.length >= 3);
+  assert.ok(rows.every((r) => r.customer_email && r.zone_id));
+  console.log("PASS staff see every booking with customer and region");
+  const target = rows.find(
+    (r) => r.zone_id === "marina-jbr" && r.status === "confirmed",
+  );
+  assert.ok(target, "a marina booking to work on");
+  await assert.rejects(
+    as(
+      manager,
+      `select public.staff_update_booking('${target.id}', team => 'no-such-team')`,
+    ),
+    /not active/,
+  );
+  await as(
+    manager,
+    `select public.staff_update_booking('${target.id}', team => 'marina-a')`,
+  );
+  await check(
+    `(select team_id='marina-a' and status='assigned' from public.bookings where id='${target.id}')`,
+    "assigning a team marks the booking assigned",
+  );
+  const sunday = await pick(0);
+  await assert.rejects(
+    as(
+      manager,
+      `select public.staff_update_booking('${target.id}', start_time => (('${sunday}'::date + time '07:00')::timestamp at time zone 'Asia/Dubai'))`,
+    ),
+    /not available/,
+  );
+  await as(
+    manager,
+    `select public.staff_update_booking('${target.id}', start_time => (('${sunday}'::date + time '12:00')::timestamp at time zone 'Asia/Dubai'), note => 'Gate code 4411')`,
+  );
+  await check(
+    `(select to_char(starts_at at time zone 'Asia/Dubai','HH24:MI')='12:00' and staff_note='Gate code 4411' and ends_at=starts_at+minutes*interval '1 minute' from public.bookings where id='${target.id}')`,
+    "rescheduling checks opening hours and moves the whole job",
+  );
+  await as(
+    manager,
+    `select public.staff_update_booking('${target.id}', new_status => 'completed')`,
+  );
+  await check(
+    `(select count(*)=3 from public.booking_events where booking_id='${target.id}')`,
+    "each booking change is recorded",
+  );
+  await assert.rejects(
+    as(
+      manager,
+      `select public.staff_update_booking('${target.id}', new_status => 'teleported')`,
+    ),
+  );
+  await as(
+    manager,
+    `select public.staff_update_booking('${target.id}', archive => true, reason => 'Test cleanup')`,
+  );
+  assert.ok(
+    !(
+      await as(
+        manager,
+        "select id from public.staff_bookings('2020-01-01','2100-01-01')",
+      )
+    ).some((r) => r.id === target.id),
+  );
+  assert.ok(
+    (
+      await as(
+        manager,
+        "select id from public.staff_bookings('2020-01-01','2100-01-01', true)",
+      )
+    ).some((r) => r.id === target.id),
+  );
+  console.log("PASS archived bookings hide but are never deleted");
+
+  const report = (
+    await as(
+      manager,
+      "select public.staff_report('2020-01-01','2030-12-31') as r",
+    )
+  )[0].r;
+  assert.ok(report.totals.bookings >= 1 && report.totals.gross > 0);
+  assert.equal(report.totals.gross, report.totals.net + report.totals.vat);
+  assert.ok(Array.isArray(report.by_team) && Array.isArray(report.daily));
+  console.log("PASS reports add up: gross = net + VAT");
+  assert.ok(
+    (await as(manager, "select * from public.staff_customers()")).length >= 4,
+  );
+  assert.ok(
+    (await as(manager, "select * from public.staff_audit(50)")).length >= 3,
+  );
+  assert.equal(
+    (await as(owner, "select role from public.staff_me()"))[0].role,
+    "admin",
+  );
+  console.log("PASS customers, audit log and staff profile load");
+  // Every kind of edit the console makes works for a manager.
+  for (const sql of [
+    "insert into public.services(id,name_en,name_ar,includes_en,includes_ar,minutes,active,sort) values('test-pkg','Test','Test','{}','{}',45,false,99)",
+    "insert into public.service_prices(service_id,size,fils) values('test-pkg','sedan',5000) on conflict(service_id,size) do update set fils=excluded.fils",
+    "delete from public.service_prices where service_id='test-pkg' and size='sedan'",
+    "insert into public.service_included_addons(service_id,addon_id) values('test-pkg','wax')",
+    "delete from public.service_included_addons where service_id='test-pkg'",
+    "insert into public.addons(id,name_en,name_ar,minutes,active,sort) values('test-addon','T','T',10,false,99)",
+    "insert into public.addon_prices(addon_id,size,fils) values('test-addon','suv',1000) on conflict(addon_id,size) do update set fils=excluded.fils",
+    "update public.communities set name_en=name_en",
+    "insert into public.teams(id,name,zone_id,sort) values('test-team','Team Test','central',99)",
+    "update public.teams set active=false where id='test-team'",
+    "insert into public.opening_hours(weekday,opens,closes) values(5,'14:00','22:00') on conflict(weekday) do update set opens=excluded.opens",
+    "delete from public.opening_hours where weekday=5",
+    "insert into public.closed_days(day,reason_en) values('2031-12-02','National Day') on conflict(day) do update set reason_en=excluded.reason_en",
+    "delete from public.closed_days where day='2031-12-02'",
+    "update public.app_config set lead_minutes=lead_minutes where id",
+    "insert into public.app_content(key,value) values('landing','{\"headline_en\":\"Hi\"}') on conflict(key) do update set value=excluded.value",
+    "select * from public.teams",
+    "select * from public.opening_hours",
+    "select * from public.closed_days",
+    "select * from public.app_config",
+  ])
+    await as(manager, sql);
+  await check(
+    "(select teams from public.zones where id='central')=1 and not exists(select 1 from public.opening_hours where weekday=5)",
+    "managers can edit packages, prices, add-ons, teams, hours, holidays and content",
+  );
+  await db.exec(
+    "delete from public.teams where id='test-team'; delete from public.addon_prices where addon_id='test-addon'; delete from public.addons where id='test-addon'; delete from public.services where id='test-pkg';",
+  );
+  // Someone with only the console link (no staff account) can change nothing.
+  for (const sql of [
+    "delete from public.bookings",
+    "delete from public.services",
+    "update public.service_prices set fils=1",
+    "update public.app_content set value='{}'",
+    "delete from public.teams",
+  ]) {
+    await as(null, sql).then(
+      (r) => assert.equal(r.length, 0),
+      (e) => assert.equal(e.code, "42501"),
+    );
+    await as(userA, sql).then(
+      (r) => assert.equal(r.length, 0),
+      (e) => assert.equal(e.code, "42501"),
+    );
+  }
+  await check(
+    "(select count(*) from public.services where active)=3 and (select count(*) from public.teams)=6 and (select min(fils) from public.service_prices)>1",
+    "guests and customers with the link cannot change or delete anything",
+  );
+  // Staff cannot hard-delete bookings or wipe the change history.
+  const before = (await db.query("select count(*)::int n from public.bookings"))
+    .rows[0].n;
+  await as(manager, "delete from public.bookings").then(
+    () => undefined,
+    (e) => assert.equal(e.code, "42501"),
+  );
+  await as(manager, "delete from public.audit_log").then(
+    () => undefined,
+    (e) => assert.equal(e.code, "42501"),
+  );
+  await check(
+    `(select count(*) from public.bookings)=${before} and (select count(*) from public.audit_log)>=3`,
+    "bookings and the change history can never be deleted, even by staff",
   );
 } finally {
   await db.close();

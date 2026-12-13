@@ -1,0 +1,48 @@
+# BayWash Console (owners and managers) — its own Netlify site.
+# In Netlify set this site's "Base directory" to apps/admin.
+# The Supabase publishable key is added in Netlify: Site configuration →
+# Environment variables → VITE_SUPABASE_PUBLISHABLE_KEY.
+# Security does not depend on this address being secret: every read and
+# change is checked by the database against the signed-in staff account.
+[build]
+  base = "apps/admin"
+  command = "cd \"$(git rev-parse --show-toplevel)\" && npx --yes pnpm@11.25.0 install --frozen-lockfile && cd apps/admin && npx --yes pnpm@11.25.0 run build"
+  publish = "dist"
+  # Only rebuild when the console (or shared code) changed — saves build credits.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ../../packages ../../pnpm-lock.yaml"
+
+[build.environment]
+  NODE_VERSION = "24"
+  CI = "1"
+  VITE_SUPABASE_URL = "https://rrisipkvtwszmemamfvy.supabase.co"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Robots-Tag = "noindex, nofollow"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://rrisipkvtwszmemamfvy.supabase.co; connect-src 'self' https://rrisipkvtwszmemamfvy.supabase.co wss://rrisipkvtwszmemamfvy.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+    Cache-Control = "no-cache"

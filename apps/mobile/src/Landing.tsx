@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Image,
   Pressable,
@@ -20,6 +20,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Button, Theme, brandColors, fonts, tokens } from "@baywash/ui";
 import type { PreferencesApi } from "./usePreferences";
+import { useLandingContent } from "./useLandingContent";
 
 const hero = require("../assets/images/hero.jpg");
 const logoWhite = require("../assets/brand/logo-white.png");
@@ -99,7 +100,14 @@ export function Landing({
       .easing(Easing.out(Easing.cubic))
       .reduceMotion(ReduceMotion.System);
 
-  const perks = [t("perkBay"), t("perkCash"), t("perkLanguages")];
+  // Text and photo managers set in the console; built-in copy otherwise.
+  const content = useLandingContent(rtl);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const perks = content.perks ?? [
+    t("perkBay"),
+    t("perkCash"),
+    t("perkLanguages"),
+  ];
 
   return (
     <View
@@ -112,7 +120,10 @@ export function Landing({
       <StatusBar barStyle="light-content" />
       <View style={{ height: heroHeight, overflow: "hidden" }}>
         <Animated.Image
-          source={hero}
+          source={
+            content.heroUrl && !photoFailed ? { uri: content.heroUrl } : hero
+          }
+          onError={() => setPhotoFailed(true)}
           accessible={false}
           resizeMode="cover"
           style={[{ width: "100%", height: "100%" }, heroStyle]}
@@ -237,7 +248,7 @@ export function Landing({
               textAlign: "auto",
             }}
           >
-            {t("heroTitle")}
+            {content.headline ?? t("heroTitle")}
           </Animated.Text>
           <Animated.Text
             entering={rise(220)}
@@ -250,7 +261,7 @@ export function Landing({
           >
             {session.user && session.name
               ? t("welcomeBack", { name: session.name.split(" ")[0] })
-              : t("heroBody")}
+              : (content.body ?? t("heroBody"))}
           </Animated.Text>
         </View>
       </View>
