@@ -48,6 +48,7 @@ export function BookingDetail({
   statusName,
   close,
   bookAgain,
+  change,
 }: {
   c: Palette;
   ar: boolean;
@@ -55,6 +56,8 @@ export function BookingDetail({
   statusName: (status: string) => string;
   close: () => void;
   bookAgain: () => void;
+  /** "Change or cancel" panel, only while the booking may still change. */
+  change?: ReactNode;
 }) {
   const t = (en: string, arabic: string) => (ar ? arabic : en);
   useEffect(() => {
@@ -271,6 +274,8 @@ export function BookingDetail({
             {b.window + " · " + b.duration}
           </Text>
         </Animated.View>
+
+        {change}
 
         {/* Progress */}
         {card(

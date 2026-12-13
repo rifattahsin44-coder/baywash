@@ -7,6 +7,7 @@ import Animated, {
 import { ParkingMap, prefetchMapStyle } from "./ParkingMap";
 import { LocateCard } from "./LocateCard";
 import { BookingDetail, type DetailBooking } from "./BookingDetail";
+import { ChangeBooking } from "./ChangeBooking";
 import { PageScroll } from "./PageScroll";
 import { SpecialistCard } from "./SpecialistCard";
 import { Calendar, type CalendarDay, type TimeOption } from "./Calendar";
@@ -83,6 +84,8 @@ type Receipt = {
   vehicle_id?: string;
   address_id?: string;
   created_at?: string;
+  // Last moment the customer may still change or cancel it.
+  changeable_until?: string | null;
 };
 type Step =
   | "browse"
@@ -791,6 +794,26 @@ function Flow({
     new Date(endOf(b)).getTime() > Date.now() &&
     b.status !== "cancelled" &&
     b.status !== "completed";
+  // Customers may change or cancel a booking for a short while after making it.
+  const canChange = (b: Receipt) =>
+    !!b.changeable_until &&
+    (b.status === "confirmed" || b.status === "assigned") &&
+    new Date(b.changeable_until).getTime() > Date.now() &&
+    new Date(b.starts_at).getTime() > Date.now();
+  function changeError(e: unknown) {
+    const text = e instanceof Error ? e.message : String(e);
+    if (/just booked/i.test(text))
+      return t(
+        "That time was just taken. Please pick another time.",
+        "تم حجز هذا الوقت للتو. يرجى اختيار وقت آخر.",
+      );
+    if (/has passed|no longer/i.test(text))
+      return t(
+        "This booking can no longer be changed. Contact us if you need help.",
+        "لم يعد بالإمكان تغيير هذا الحجز. تواصل معنا إذا احتجت المساعدة.",
+      );
+    return explain(e);
+  }
   function describe(b: Receipt): DetailBooking {
     const car = vehicles.find((v) => v.id === b.vehicle_id);
     const place = addresses.find((a) => a.id === b.address_id);
@@ -1209,6 +1232,54 @@ function Flow({
           setOpened(null);
           bookAgain(openedBooking);
         }}
+        change={
+          canChange(openedBooking) ? (
+            <ChangeBooking
+              key={openedBooking.id + openedBooking.starts_at}
+              c={c}
+              ar={ar}
+              clock={clock}
+              dayLabel={dayLabel}
+              api={{
+                until: new Date(openedBooking.changeable_until!).getTime(),
+                current: openedBooking.starts_at,
+                days: Array.from({ length: 14 }, (_, i) => dubaiDay(i)),
+                times: async (day) =>
+                  result(
+                    await db.rpc("my_day_times", {
+                      booking: openedBooking.id,
+                      day,
+                    }),
+                  ) as TimeOption[],
+                move: async (start) => {
+                  try {
+                    result(
+                      await db.rpc("move_my_booking", {
+                        booking: openedBooking.id,
+                        start_time: start,
+                      }),
+                    );
+                  } catch (e) {
+                    throw new Error(changeError(e));
+                  }
+                  reload((n) => n + 1);
+                },
+                cancel: async () => {
+                  try {
+                    result(
+                      await db.rpc("cancel_my_booking", {
+                        booking: openedBooking.id,
+                      }),
+                    );
+                  } catch (e) {
+                    throw new Error(changeError(e));
+                  }
+                  reload((n) => n + 1);
+                },
+              }}
+            />
+          ) : null
+        }
       />
     );
   if (pinning)
@@ -2549,6 +2620,21 @@ function Flow({
                                 }}
                               >
                                 {car.make + " " + car.model + " · " + car.plate}
+                              </Text>
+                            )}
+                            {canChange(b) && (
+                              <Text
+                                numberOfLines={1}
+                                style={{
+                                  color: c.accent,
+                                  fontSize: 13,
+                                  fontFamily: fonts.semibold,
+                                }}
+                              >
+                                {t(
+                                  "Change or cancel until ",
+                                  "التغيير أو الإلغاء حتى ",
+                                ) + clock(b.changeable_until!)}
                               </Text>
                             )}
                             <View

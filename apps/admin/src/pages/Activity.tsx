@@ -90,13 +90,17 @@ export function Activity() {
                   <td>
                     <b>{areaName[e.area] ?? e.area}</b>{" "}
                     <span className="muted">
-                      {e.action === "insert"
-                        ? "added"
-                        : e.action === "delete"
-                          ? "removed"
-                          : e.action === "update"
-                            ? "changed"
-                            : e.action.replace("_", " ")}
+                      {e.action === "customer_cancelled"
+                        ? "cancelled by customer"
+                        : e.action === "customer_moved"
+                          ? "time changed by customer"
+                          : e.action === "insert"
+                            ? "added"
+                            : e.action === "delete"
+                              ? "removed"
+                              : e.action === "update"
+                                ? "changed"
+                                : e.action.replace("_", " ")}
                     </span>
                     <div className="small muted">
                       {e.area === "bookings" && e.row_key

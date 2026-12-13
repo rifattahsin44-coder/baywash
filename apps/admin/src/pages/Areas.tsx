@@ -30,6 +30,7 @@ type Config = {
   travel_minutes: number;
   lead_minutes: number;
   booking_days: number;
+  change_minutes: number;
   vat_bps: number;
 };
 type Data = {
@@ -626,6 +627,13 @@ function Rules({ data, saved }: { data: Data; saved: () => void }) {
           1,
           120,
         )}
+        {field(
+          "change_minutes",
+          "Customer can change or cancel (min)",
+          "Time after booking to move or cancel it in the app",
+          0,
+          1440,
+        )}
       </div>
       <div className="small muted">
         VAT: {(data.config.vat_bps / 100).toFixed(0)}% (fixed by UAE law; change
@@ -645,6 +653,7 @@ function Rules({ data, saved }: { data: Data; saved: () => void }) {
                   travel_minutes: f.travel_minutes,
                   lead_minutes: f.lead_minutes,
                   booking_days: f.booking_days,
+                  change_minutes: f.change_minutes,
                 })
                 .eq("id", true),
             );

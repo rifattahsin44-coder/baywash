@@ -331,7 +331,7 @@ export function BookingDrawer({
           </div>
           {(events ?? []).map((e, i) => (
             <div key={i} className="small">
-              <b>{describe(e.detail, refData)}</b>{" "}
+              <b>{describe(e.kind, e.detail, refData)}</b>{" "}
               <span className="muted">
                 · {e.actor_name} · {stamp(e.at)}
               </span>
@@ -412,7 +412,20 @@ export function BookingDrawer({
   );
 }
 
-function describe(d: Record<string, unknown>, refData: Reference | null) {
+function describe(
+  kind: string,
+  d: Record<string, unknown>,
+  refData: Reference | null,
+) {
+  if (kind === "customer_cancelled") return "Cancelled by customer";
+  if (kind === "customer_moved")
+    return (
+      "Customer moved it to " +
+      dateLabel(String(d.to)) +
+      ", " +
+      clock(String(d.to)) +
+      " · needs a team again"
+    );
   const parts: string[] = [];
   if ("status" in d)
     parts.push("Stage → " + (statusName[String(d.status)] ?? String(d.status)));
