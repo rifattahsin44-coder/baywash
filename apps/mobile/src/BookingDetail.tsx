@@ -275,8 +275,6 @@ export function BookingDetail({
           </Text>
         </Animated.View>
 
-        {change}
-
         {/* Progress */}
         {card(
           t("Progress", "التقدّم"),
@@ -448,6 +446,9 @@ export function BookingDetail({
           </View>,
           220,
         )}
+
+        {/* Change or cancel: at the end, after the customer has seen everything. */}
+        {change}
 
         <Animated.View entering={FadeInDown.delay(260).duration(260)}>
           <Button
