@@ -1,7 +1,12 @@
 import { useState, useEffect } from "react";
-import Animated, { ReduceMotion, ZoomIn } from "react-native-reanimated";
+import Animated, {
+  FadeInDown,
+  ReduceMotion,
+  ZoomIn,
+} from "react-native-reanimated";
 import { ParkingMap, prefetchMapStyle } from "./ParkingMap";
 import { LocateCard } from "./LocateCard";
+import { BookingDetail, type DetailBooking } from "./BookingDetail";
 import { PageScroll } from "./PageScroll";
 import { SpecialistCard } from "./SpecialistCard";
 import { Calendar, type CalendarDay, type TimeOption } from "./Calendar";
@@ -69,6 +74,15 @@ type Receipt = {
   service_id: string;
   starts_at: string;
   total_fils: number;
+  // Present on rows loaded from the bookings table.
+  ends_at?: string | null;
+  net_fils?: number;
+  vat_fils?: number;
+  minutes?: number;
+  extras?: string[];
+  vehicle_id?: string;
+  address_id?: string;
+  created_at?: string;
 };
 type Step =
   | "browse"
@@ -117,6 +131,8 @@ type Loaded = {
   addonPrices: { addon_id: string; size: string; fils: number }[];
   history: Receipt[];
   included: Included[];
+  // Every package and add-on ever offered, so old bookings keep their names.
+  names: Named[];
 };
 let lastLoaded: { user: string | null; data: Loaded } | null = null;
 // Screens with an action in flight; a second tap is ignored until it settles.
@@ -337,7 +353,8 @@ function Flow({
   const [focus, setFocus] = useState("");
   const [adding, setAdding] = useState(false),
     [addingParking, setAddingParking] = useState(false),
-    [pinning, setPinning] = useState(false);
+    [pinning, setPinning] = useState(false),
+    [opened, setOpened] = useState<string | null>(null);
   const [cached] = useState(() =>
     lastLoaded?.user === user ? lastLoaded.data : null,
   );
@@ -366,6 +383,11 @@ function Flow({
   const [quote, setQuote] = useState<Quote | null>(null),
     [history, setHistory] = useState<Receipt[]>(cached?.history ?? []);
   const [included, setIncluded] = useState<Included[]>(cached?.included ?? []);
+  const [names, setNames] = useState<Named[]>(cached?.names ?? []);
+  const nameOf = (id: string) => {
+    const x = names.find((n) => n.id === id);
+    return x ? name(x) : id;
+  };
   const includedIn = (serviceId: string, addonId: string) =>
     included.some((i) => i.service_id === serviceId && i.addon_id === addonId);
   const [refresh, reload] = useState(0);
@@ -388,7 +410,7 @@ function Flow({
   useEffect(() => {
     let active = true;
     async function load() {
-      const [s, x, cm, v, a, p, h, ap, inc] = await Promise.all([
+      const [s, x, cm, v, a, p, h, ap, inc, sn, an] = await Promise.all([
         db.from("services").select("*").eq("active", true).order("sort"),
         db.from("addons").select("*").eq("active", true).order("sort"),
         db
@@ -410,6 +432,8 @@ function Flow({
           .from("service_included_addons")
           .select("*")
           .then((r) => (r.error ? { data: [], error: null } : r)),
+        user ? db.from("services").select("id,name_en,name_ar") : null,
+        user ? db.from("addons").select("id,name_en,name_ar") : null,
       ]);
       if (!active) return;
       const data: Loaded = {
@@ -422,6 +446,10 @@ function Flow({
         addresses: a ? result(a) : [],
         history: h ? result(h) : [],
         included: result(inc) as Included[],
+        names: [
+          ...(sn ? (result(sn) as Named[]) : []),
+          ...(an ? (result(an) as Named[]) : []),
+        ],
       };
       setServices(data.services);
       setAddons(data.addons);
@@ -432,6 +460,7 @@ function Flow({
       setAddresses(data.addresses);
       setHistory(data.history);
       setIncluded(data.included);
+      setNames(data.names);
       lastLoaded = { user, data };
       setLoaded(true);
     }
@@ -722,6 +751,104 @@ function Flow({
     prices.filter(
       (p) => p.service_id === id && (!vehicle || p.size === vehicle.size),
     );
+  // Everything the booking detail page shows, in the customer's language.
+  const longDate = (date: string) =>
+    new Intl.DateTimeFormat(ar ? "ar-AE" : "en-GB", {
+      timeZone: "Asia/Dubai",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    }).format(new Date(date));
+  const shortDate = (date: string, part: "day" | "month" | "weekday") =>
+    new Intl.DateTimeFormat(ar ? "ar-AE" : "en-GB", {
+      timeZone: "Asia/Dubai",
+      ...(part === "day"
+        ? { day: "numeric" }
+        : part === "month"
+          ? { month: "short" }
+          : { weekday: "short" }),
+    }).format(new Date(date));
+  const endOf = (b: Receipt) =>
+    b.ends_at ??
+    new Date(
+      new Date(b.starts_at).getTime() + (b.minutes ?? 0) * 60000,
+    ).toISOString();
+  const isUpcoming = (b: Receipt) =>
+    new Date(endOf(b)).getTime() > Date.now() &&
+    b.status !== "cancelled" &&
+    b.status !== "completed";
+  function describe(b: Receipt): DetailBooking {
+    const car = vehicles.find((v) => v.id === b.vehicle_id);
+    const place = addresses.find((a) => a.id === b.address_id);
+    const pack = services.find((s) => s.id === b.service_id);
+    const extras = (b.extras ?? []).filter((x) => !includedIn(b.service_id, x));
+    return {
+      id: b.id,
+      status: b.status ?? "confirmed",
+      reference: reference(b.id),
+      service: nameOf(b.service_id),
+      includes: pack ? (ar ? pack.includes_ar : pack.includes_en) : [],
+      addons: extras.map(nameOf),
+      date: longDate(b.starts_at),
+      window: clock(b.starts_at) + " – " + clock(endOf(b)),
+      duration: duration(b.minutes ?? 0),
+      bookedOn: b.created_at ? time(b.created_at) : "",
+      car: car
+        ? {
+            name: car.make + " " + car.model,
+            plate: car.plate,
+            size: sizeName(car.size),
+            colour: car.colour,
+          }
+        : null,
+      place: place
+        ? {
+            area: communityName(place.community_id),
+            detail: [
+              place.building,
+              place.parking_level
+                ? t("Level ", "الطابق ") + place.parking_level
+                : "",
+              place.bay ? t("Bay ", "الموقف ") + place.bay : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          }
+        : null,
+      net: money(b.net_fils ?? Math.round((b.total_fils * 10000) / 10500)),
+      vat: money(
+        b.vat_fils ?? b.total_fils - Math.round((b.total_fils * 10000) / 10500),
+      ),
+      total: money(b.total_fils),
+      upcoming: isUpcoming(b),
+    };
+  }
+  // Same car, place, package and add-ons; the customer only picks a time.
+  function bookAgain(b: Receipt) {
+    const active = services.some((s) => s.id === b.service_id);
+    const carOk = vehicles.some((v) => v.id === b.vehicle_id);
+    const placeOk = addresses.some((a) => a.id === b.address_id);
+    save({
+      vehicle: carOk ? (b.vehicle_id ?? "") : d.vehicle,
+      address: placeOk ? (b.address_id ?? "") : d.address,
+      service: active ? b.service_id : "",
+      extras: active
+        ? (b.extras ?? []).filter(
+            (x) =>
+              addons.some((a) => a.id === x) && !includedIn(b.service_id, x),
+          )
+        : [],
+      start: "",
+      request: "",
+      step: !carOk
+        ? "garage"
+        : !active
+          ? "services"
+          : !placeOk
+            ? "location"
+            : "time",
+    });
+  }
   const skeleton = (count: number, height: number, label: string) =>
     Array.from({ length: count }, (_, i) => (
       <View
@@ -1055,6 +1182,21 @@ function Flow({
         )
       )
     ) : null;
+  const openedBooking = opened ? history.find((b) => b.id === opened) : null;
+  if (openedBooking && d.step === "history")
+    return (
+      <BookingDetail
+        c={c}
+        ar={ar}
+        b={describe(openedBooking)}
+        statusName={statusName}
+        close={() => setOpened(null)}
+        bookAgain={() => {
+          setOpened(null);
+          bookAgain(openedBooking);
+        }}
+      />
+    );
   if (pinning)
     return (
       <ParkingMap
@@ -2164,95 +2306,275 @@ function Flow({
                 )}
               </View>
             )}
-            {history.map((b) => {
-              const s = services.find((x) => x.id === b.service_id);
-              return (
-                <View
-                  key={b.id}
-                  accessible
-                  style={{
-                    borderRadius: tokens.radius.card,
-                    backgroundColor: c.surface,
-                    padding: 16,
-                    gap: 6,
-                  }}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      gap: 12,
-                    }}
-                  >
+            {history.length > 0 && (
+              <View
+                style={{
+                  flexDirection: "row",
+                  borderRadius: tokens.radius.card,
+                  backgroundColor: c.accent,
+                  padding: 18,
+                  gap: 12,
+                }}
+              >
+                {[
+                  {
+                    label: t("Washes booked", "غسلات محجوزة"),
+                    value: String(
+                      history.filter((x) => x.status !== "cancelled").length,
+                    ),
+                  },
+                  {
+                    label: t("Total spent", "إجمالي الإنفاق"),
+                    value: money(
+                      history
+                        .filter((x) => x.status !== "cancelled")
+                        .reduce((sum, x) => sum + x.total_fils, 0),
+                    ),
+                  },
+                ].map((k) => (
+                  <View key={k.label} style={{ flex: 1, gap: 2 }}>
                     <Text
                       style={{
-                        flex: 1,
-                        color: c.text,
-                        fontSize: 17,
-                        fontFamily: fonts.bold,
-                      }}
-                    >
-                      {s ? name(s) : b.service_id}
-                    </Text>
-                    <Text
-                      style={{
-                        color: c.accent,
-                        fontSize: 17,
-                        fontFamily: fonts.bold,
-                      }}
-                    >
-                      {money(b.total_fils)}
-                    </Text>
-                  </View>
-                  <Text
-                    style={{
-                      color: c.secondary,
-                      fontSize: 14,
-                      fontFamily: fonts.regular,
-                    }}
-                  >
-                    {time(b.starts_at)}
-                  </Text>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      gap: 8,
-                      alignItems: "center",
-                    }}
-                  >
-                    {b.status && (
-                      <View
-                        style={{
-                          borderRadius: 999,
-                          paddingHorizontal: 10,
-                          paddingVertical: 3,
-                          backgroundColor: c.selected,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            color: c.accent,
-                            fontSize: 12,
-                            fontFamily: fonts.semibold,
-                          }}
-                        >
-                          {statusName(b.status)}
-                        </Text>
-                      </View>
-                    )}
-                    <Text
-                      style={{
-                        color: c.secondary,
+                        color: c.onAccent,
+                        opacity: 0.85,
                         fontSize: 13,
                         fontFamily: fonts.medium,
                       }}
                     >
-                      {reference(b.id)}
+                      {k.label}
+                    </Text>
+                    <Text
+                      maxFontSizeMultiplier={1.3}
+                      style={{
+                        color: c.onAccent,
+                        fontSize: 24,
+                        fontFamily: fonts.bold,
+                      }}
+                    >
+                      {k.value}
                     </Text>
                   </View>
+                ))}
+              </View>
+            )}
+            {[
+              {
+                id: "upcoming",
+                title: t("Upcoming", "القادمة"),
+                rows: history
+                  .filter(isUpcoming)
+                  .sort((x, y) => x.starts_at.localeCompare(y.starts_at)),
+              },
+              {
+                id: "past",
+                title: t("Past", "السابقة"),
+                rows: history
+                  .filter((x) => !isUpcoming(x))
+                  .sort((x, y) => y.starts_at.localeCompare(x.starts_at)),
+              },
+            ]
+              .filter((g) => g.rows.length > 0)
+              .map((g) => (
+                <View key={g.id} style={{ gap: 12 }}>
+                  {section(g.title)}
+                  {g.rows.map((b, i) => {
+                    const car = vehicles.find((v) => v.id === b.vehicle_id);
+                    const place = addresses.find((x) => x.id === b.address_id);
+                    const cancelled = b.status === "cancelled";
+                    return (
+                      <Animated.View
+                        key={b.id}
+                        entering={FadeInDown.delay(
+                          Math.min(i, 6) * 50,
+                        ).duration(240)}
+                      >
+                        <Pressable
+                          testID={"booking-" + b.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            nameOf(b.service_id) +
+                            ", " +
+                            longDate(b.starts_at) +
+                            " " +
+                            clock(b.starts_at) +
+                            ", " +
+                            money(b.total_fils) +
+                            ", " +
+                            statusName(b.status ?? "confirmed")
+                          }
+                          accessibilityHint={t(
+                            "Opens the booking details",
+                            "يفتح تفاصيل الحجز",
+                          )}
+                          onPress={() => setOpened(b.id)}
+                          style={({ pressed }) => ({
+                            flexDirection: "row",
+                            gap: 14,
+                            borderRadius: tokens.radius.card,
+                            borderWidth: 1,
+                            borderColor: c.hairline,
+                            backgroundColor: pressed
+                              ? c.selected
+                              : c.background,
+                            padding: 14,
+                            opacity: cancelled ? 0.7 : 1,
+                            transform: [{ scale: pressed ? 0.985 : 1 }],
+                            shadowColor: "#000",
+                            shadowOpacity: dark ? 0 : 0.05,
+                            shadowRadius: 10,
+                            shadowOffset: { width: 0, height: 3 },
+                            elevation: dark ? 0 : 1,
+                          })}
+                        >
+                          {/* Date badge */}
+                          <View
+                            style={{
+                              width: 58,
+                              borderRadius: 16,
+                              paddingVertical: 8,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              backgroundColor:
+                                g.id === "upcoming" ? c.accent : c.surface,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color:
+                                  g.id === "upcoming"
+                                    ? c.onAccent
+                                    : c.secondary,
+                                fontSize: 12,
+                                fontFamily: fonts.semibold,
+                              }}
+                            >
+                              {shortDate(b.starts_at, "weekday")}
+                            </Text>
+                            <Text
+                              maxFontSizeMultiplier={1.2}
+                              style={{
+                                color:
+                                  g.id === "upcoming" ? c.onAccent : c.text,
+                                fontSize: 22,
+                                lineHeight: 26,
+                                fontFamily: fonts.bold,
+                              }}
+                            >
+                              {shortDate(b.starts_at, "day")}
+                            </Text>
+                            <Text
+                              style={{
+                                color:
+                                  g.id === "upcoming"
+                                    ? c.onAccent
+                                    : c.secondary,
+                                fontSize: 12,
+                                fontFamily: fonts.medium,
+                              }}
+                            >
+                              {shortDate(b.starts_at, "month")}
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1, gap: 4 }}>
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "flex-start",
+                                gap: 8,
+                              }}
+                            >
+                              <Text
+                                numberOfLines={2}
+                                style={{
+                                  flex: 1,
+                                  color: c.text,
+                                  fontSize: 16,
+                                  lineHeight: 21,
+                                  fontFamily: fonts.bold,
+                                }}
+                              >
+                                {nameOf(b.service_id)}
+                              </Text>
+                              <View
+                                style={{
+                                  borderRadius: 999,
+                                  paddingHorizontal: 9,
+                                  paddingVertical: 3,
+                                  backgroundColor: cancelled
+                                    ? c.surface
+                                    : c.selected,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    color: cancelled ? c.secondary : c.accent,
+                                    fontSize: 11,
+                                    fontFamily: fonts.semibold,
+                                  }}
+                                >
+                                  {statusName(b.status ?? "confirmed")}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text
+                              numberOfLines={1}
+                              style={{
+                                color: c.secondary,
+                                fontSize: 13,
+                                fontFamily: fonts.regular,
+                              }}
+                            >
+                              {clock(b.starts_at) +
+                                (place
+                                  ? " · " + communityName(place.community_id)
+                                  : "")}
+                            </Text>
+                            {car && (
+                              <Text
+                                numberOfLines={1}
+                                style={{
+                                  color: c.secondary,
+                                  fontSize: 13,
+                                  fontFamily: fonts.regular,
+                                }}
+                              >
+                                {car.make + " " + car.model + " · " + car.plate}
+                              </Text>
+                            )}
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                marginTop: 4,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  color: c.accent,
+                                  fontSize: 16,
+                                  fontFamily: fonts.bold,
+                                }}
+                              >
+                                {money(b.total_fils)}
+                              </Text>
+                              <Text
+                                style={{
+                                  color: c.accent,
+                                  fontSize: 13,
+                                  fontFamily: fonts.semibold,
+                                }}
+                              >
+                                {t("Details", "التفاصيل") + (ar ? " ‹" : " ›")}
+                              </Text>
+                            </View>
+                          </View>
+                        </Pressable>
+                      </Animated.View>
+                    );
+                  })}
                 </View>
-              );
-            })}
+              ))}
           </>
         )}
       </PageScroll>
