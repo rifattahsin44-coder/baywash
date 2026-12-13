@@ -138,15 +138,6 @@ let lastLoaded: { user: string | null; data: Loaded } | null = null;
 // Screens with an action in flight; a second tap is ignored until it settles.
 const running = new WeakSet<object>();
 const journey = ["garage", "services", "location", "time", "review"] as const;
-const previous: Record<Exclude<Step, "browse">, Step> = {
-  garage: "browse",
-  services: "garage",
-  location: "services",
-  time: "location",
-  review: "time",
-  confirmed: "history",
-  history: "browse",
-};
 function Tick({ color, ink }: { color: string; ink: string }) {
   return (
     <View
@@ -354,7 +345,10 @@ function Flow({
   const [adding, setAdding] = useState(false),
     [addingParking, setAddingParking] = useState(false),
     [pinning, setPinning] = useState(false),
-    [opened, setOpened] = useState<string | null>(null);
+    [opened, setOpened] = useState<string | null>(null),
+    // The screens the customer came through in this visit, newest last.
+    // Back retraces them; with nothing left, Back returns to the home page.
+    [trail, setTrail] = useState<Step[]>([]);
   const [cached] = useState(() =>
     lastLoaded?.user === user ? lastLoaded.data : null,
   );
@@ -552,8 +546,29 @@ function Flow({
   function save(patch: Partial<Draft>) {
     const next = { ...d, ...patch };
     if (user) Storage.setItemSync(key, JSON.stringify(next));
-    if (next.step !== d.step) setQuote(null);
+    if (next.step !== d.step) {
+      setQuote(null);
+      const from = d.step;
+      const to = next.step;
+      setTrail((path) =>
+        // A finished booking starts a fresh path: Back then goes home.
+        to === "confirmed"
+          ? []
+          : // Returning to the screen we came from: step back along the path.
+            path.at(-1) === to
+            ? path.slice(0, -1)
+            : // Never step back into a confirmation.
+              from === "confirmed"
+              ? path
+              : [...path, from],
+      );
+    }
     setDraft(next);
+  }
+  function back() {
+    const to = trail.at(-1);
+    if (to) save({ step: to });
+    else close();
   }
   // Turns validation and auth errors into one short, human sentence.
   function explain(e: unknown) {
@@ -731,8 +746,7 @@ function Flow({
     // The map screen handles its own back press; browsers have no Back key.
     if (pinning || Platform.OS === "web") return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (d.step === "browse") close();
-      else go(previous[d.step as Exclude<Step, "browse">]);
+      back();
       return true;
     });
     return () => sub.remove();
@@ -1244,11 +1258,7 @@ function Flow({
             testID="booking-back"
             accessibilityRole="button"
             accessibilityLabel={t("Back", "رجوع")}
-            onPress={() =>
-              d.step === "browse"
-                ? close()
-                : go(previous[d.step as Exclude<Step, "browse">])
-            }
+            onPress={back}
             hitSlop={8}
             style={({ pressed }) => ({
               width: 44,

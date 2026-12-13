@@ -46,6 +46,20 @@ const head = `
       body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       /* Safari zooms into text boxes under 16px; keep every field at 16px+. */
       input, textarea, select { font-size: max(16px, 1em) !important; }
+      /* Safari draws its own blue focus ring and inner shadow on text boxes;
+         the app already highlights the active field in brand teal. */
+      #root input, #root textarea {
+        outline: none !important; box-shadow: none !important;
+        -webkit-appearance: none; appearance: none; border-radius: 0;
+        background-clip: padding-box; caret-color: #005F60;
+      }
+      /* No blue ring on buttons after a tap (keyboard users still get one). */
+      #root [tabindex]:focus:not(:focus-visible) { outline: none; }
+      /* Safari's autofill tint (yellow/blue) on saved values. */
+      #root input:-webkit-autofill {
+        -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset !important;
+        -webkit-text-fill-color: #18383D !important;
+      }
       /* Long-press menus and text selection feel like a web page, not an app. */
       #root, #root * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
       #root input, #root textarea { -webkit-user-select: text; user-select: text; }
