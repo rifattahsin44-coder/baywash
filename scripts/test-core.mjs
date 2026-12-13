@@ -15,6 +15,7 @@ try {
     "supabase/migrations/20261212000400_catalogue.sql",
     "supabase/migrations/20261213000500_console.sql",
     "supabase/migrations/20261213000600_customer_changes.sql",
+    "supabase/migrations/20261213000700_change_before_start.sql",
     "supabase/seed.sql",
     "supabase/seed.sql",
   ])
@@ -571,8 +572,8 @@ try {
     ).rows[0].id;
   const c1 = await newBooking();
   await check(
-    `(select changeable_until between now()+interval '19 minutes' and now()+interval '21 minutes' from public.bookings where id='${c1}')`,
-    "new bookings can be changed for 20 minutes",
+    `(select changeable_until=starts_at-interval '60 minutes' from public.bookings where id='${c1}')`,
+    "customers can change or cancel until 1 hour before the wash",
   );
   await assert.rejects(as(userB, `select public.cancel_my_booking('${c1}')`), {
     code: "42501",
@@ -588,7 +589,7 @@ try {
   await as(userA, `select public.cancel_my_booking('${c1}')`);
   await check(
     `(select status='cancelled' from public.bookings where id='${c1}') and exists(select 1 from public.booking_events where booking_id='${c1}' and kind='customer_cancelled')`,
-    "a customer cancels within 20 minutes and it is recorded",
+    "a customer cancels before the deadline and it is recorded",
   );
   const c2 = await newBooking();
   let freeTime = null;
@@ -602,7 +603,7 @@ try {
   assert.ok(freeTime, "a free time to move to");
   await as(userA, `select public.move_my_booking('${c2}', '${freeTime}')`);
   await check(
-    `(select starts_at='${freeTime}'::timestamptz and ends_at=starts_at+interval '35 minutes' and team_id is null and status='confirmed' from public.bookings where id='${c2}')`,
+    `(select starts_at='${freeTime}'::timestamptz and ends_at=starts_at+interval '35 minutes' and changeable_until=starts_at-interval '60 minutes' and team_id is null and status='confirmed' from public.bookings where id='${c2}')`,
     "a customer moves the time; the team is released for a manager to reassign",
   );
   await assert.rejects(
@@ -624,7 +625,24 @@ try {
     as(userA, `select public.move_my_booking('${c2}', '${freeTime}')`),
     /has passed/,
   );
-  console.log("PASS after 20 minutes the booking can no longer be changed");
+  console.log("PASS after the deadline the booking can no longer be changed");
+  const soon = (
+    await db.query(
+      `insert into public.bookings(owner_id,request_id,vehicle_id,address_id,service_id,extras,starts_at,total_fils,net_fils,vat_fils,minutes)
+       select '${userA}','soon',(select id from public.vehicles where owner_id='${userA}' limit 1),(select id from public.addresses where owner_id='${userA}' limit 1),'exterior','{}',now()+interval '45 minutes',6900,6571,329,35 returning id`,
+    )
+  ).rows[0].id;
+  await assert.rejects(
+    as(userA, `select public.cancel_my_booking('${soon}')`),
+    /has passed/,
+  );
+  console.log("PASS a wash starting in under 1 hour cannot be cancelled");
+  await as(manager, "update public.app_config set change_minutes=30 where id");
+  await check(
+    `(select changeable_until=starts_at-interval '30 minutes' from public.bookings where id='${soon}')`,
+    "managers change the hour and every booking follows it",
+  );
+  await as(manager, "update public.app_config set change_minutes=60 where id");
   const c3 = await newBooking();
   await db.exec(
     `update public.bookings set status='on_the_way' where id='${c3}'`,

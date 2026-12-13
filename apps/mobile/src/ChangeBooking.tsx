@@ -72,6 +72,17 @@ export function ChangeBooking({
 
   const left = Math.ceil((api.until - now) / 60000);
   if (left <= 0) return null;
+  // "Tomorrow, 09:00" and "1 hour": the deadline in the customer's words.
+  const untilIso = new Date(api.until).toISOString();
+  const untilDay = new Date(api.until + 4 * 3600000).toISOString().slice(0, 10);
+  const deadline = dayLabel(untilDay) + t(", ", "، ") + clock(untilIso);
+  const gap = Math.round((Date.parse(api.current) - api.until) / 60000);
+  const before =
+    gap % 60 === 0
+      ? gap === 60
+        ? t("1 hour", "ساعة")
+        : gap / 60 + t(" hours", " ساعات")
+      : gap + t(" min", " دقيقة");
   const times =
     loaded && loaded.day === day
       ? loaded.list.filter((x) => x.available && x.starts_at !== api.current)
@@ -151,10 +162,15 @@ export function ChangeBooking({
             fontFamily: fonts.regular,
           }}
         >
-          {t(
-            `You can change the time or cancel until ${clock(new Date(api.until).toISOString())} (${left} min left).`,
-            `يمكنك تغيير الوقت أو الإلغاء حتى ${clock(new Date(api.until).toISOString())} (متبقٍ ${left} د).`,
-          )}
+          {left <= 90
+            ? t(
+                `You can change the time or cancel until ${deadline} (${left} min left).`,
+                `يمكنك تغيير الوقت أو الإلغاء حتى ${deadline} (متبقٍ ${left} د).`,
+              )
+            : t(
+                `You can change the time or cancel until ${deadline}, ${before} before your wash.`,
+                `يمكنك تغيير الوقت أو الإلغاء حتى ${deadline}، أي قبل موعد الغسيل بـ${before}.`,
+              )}
         </Text>
       </View>
 

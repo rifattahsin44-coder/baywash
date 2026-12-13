@@ -794,12 +794,23 @@ function Flow({
     new Date(endOf(b)).getTime() > Date.now() &&
     b.status !== "cancelled" &&
     b.status !== "completed";
-  // Customers may change or cancel a booking for a short while after making it.
+  // Customers may change or cancel a booking until shortly before it starts.
   const canChange = (b: Receipt) =>
     !!b.changeable_until &&
     (b.status === "confirmed" || b.status === "assigned") &&
     new Date(b.changeable_until).getTime() > Date.now() &&
     new Date(b.starts_at).getTime() > Date.now();
+  // "09:00" on the wash day, else "Today 11:40" / "Tomorrow 18:00" / "Tue 09:00".
+  const untilShort = (b: Receipt) => {
+    const at = b.changeable_until!;
+    const day = (iso: string) =>
+      new Date(Date.parse(iso) + 4 * 3600000).toISOString().slice(0, 10);
+    const d0 = day(at);
+    if (d0 === day(b.starts_at)) return clock(at);
+    if (d0 === dubaiDay(0)) return t("Today ", "اليوم ") + clock(at);
+    if (d0 === dubaiDay(1)) return t("Tomorrow ", "غداً ") + clock(at);
+    return shortDate(at, "weekday") + " " + clock(at);
+  };
   function changeError(e: unknown) {
     const text = e instanceof Error ? e.message : String(e);
     if (/just booked/i.test(text))
@@ -2634,7 +2645,7 @@ function Flow({
                                 {t(
                                   "Change or cancel until ",
                                   "التغيير أو الإلغاء حتى ",
-                                ) + clock(b.changeable_until!)}
+                                ) + untilShort(b)}
                               </Text>
                             )}
                             <View

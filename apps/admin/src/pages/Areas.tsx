@@ -629,8 +629,8 @@ function Rules({ data, saved }: { data: Data; saved: () => void }) {
         )}
         {field(
           "change_minutes",
-          "Customer can change or cancel (min)",
-          "Time after booking to move or cancel it in the app",
+          "Customers can change or cancel up to (min before)",
+          "60 = until 1 hour before the wash starts",
           0,
           1440,
         )}
